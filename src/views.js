@@ -12,7 +12,7 @@ function rolesView() {
     '<td>' + esc(r.key ? r.target + ' 人目标' : r.hc != null ? r.hc + ' 个名额' : '待核') + '</td>' +
     '<td>' + esc(r.asOf || '—') + '</td></tr>'
   ).join('');
-  return head('岗位需求', '按个人目标、部门名额和评审储备统一管理招聘岗位。', command('role-new', '', '＋ 新增岗位', 'btn primary')) +
+  return head('岗位需求', '按个人目标、部门名额和评审储备统一管理招聘岗位。', command('nav', 'lifecycle', '✦ 从需求发掘建岗', 'btn') + command('role-new', '', '＋ 新增岗位', 'btn primary')) +
     '<section class="panel"><div class="toolbar">' +
     tabs(['全部', ...new Set(ds.roles.map(r => r.scope).filter(Boolean))], f.tab) +
     searchBox('搜索岗位、负责人或模块', f.q) +
@@ -60,10 +60,11 @@ function actionsView() {
 }
 
 function businessView() {
+  const pack = activePack();
   const f = filters.business;
-  const list = seed.business.filter(b => searchable(f.q, b.title, b.context, b.focus, ...b.roles));
+  const list = (pack.business || []).filter(b => searchable(f.q, b.title, b.context, b.focus, ...b.roles));
   return head('业务与面试', '从真实业务场景出发，沉淀需求澄清要点与高区分度面试追问。') +
-    '<div class="toolbar"><p class="meta">业务材料核对至 ' + esc(seed.asOf) + '</p>' + searchBox('搜索业务、岗位或关键词', f.q) + '</div>' +
+    '<div class="toolbar"><p class="meta">业务材料核对至 ' + esc(pack.asOf) + '</p>' + searchBox('搜索业务、岗位或关键词', f.q) + '</div>' +
     '<div class="cards">' + list.map(b =>
       '<article class="panel biz-card"><div>' + chip(b.roles.join(' / ')) + '</div><h2>' + esc(b.title) + '</h2><p>' + esc(b.context) + '</p>' +
       command('biz-detail', b.id, '查看澄清要点与面试题', 'link-btn') + '</article>'
@@ -71,7 +72,7 @@ function businessView() {
 }
 
 function showBiz(id) {
-  const b = seed.business.find(b => b.id === id);
+  const b = (activePack().business || []).find(b => b.id === id);
   if (!b) return;
   openDialog(
     b.title,
@@ -83,7 +84,7 @@ function showBiz(id) {
 
 function uniqueSources() {
   const out = new Map();
-  for (const s of seed.sources) {
+  for (const s of activePack().sources || []) {
     let key = s.id;
     if (s.url) {
       try {
@@ -100,13 +101,20 @@ function uniqueSources() {
 }
 
 function sourcesView() {
+  const pack = activePack();
   const f = filters.sources;
   const rows = uniqueSources().filter(s => searchable(f.q, s.title, s.date));
-  return head('资料与备份', '管理关联文档索引、导出本地 JSON 备份或重置示例数据。') +
-    '<section class="panel"><div class="split-line"><div><h2>工作台备份与重置</h2><p class="muted compact">所有编辑仅保存在当前浏览器 localStorage，不上传任何服务器。更换浏览器或清理缓存前建议先导出备份。</p></div>' +
-    '<div class="hgap">' + command('export', '', '导出备份', 'btn primary') + command('import', '', '恢复备份') + command('reset-open', '', '重置示例数据', 'btn danger') + '</div></div></section>' +
+  const industries = seed.presets?.industries || [];
+  return head('资料与备份', '切换行业示例库、管理关联文档索引、导出本地 JSON 备份或重置数据。') +
+    '<section class="panel"><div class="panel-head"><h2>一键切换行业示例工作台</h2><span class="meta">当前：' + esc((industries.find(i => i.id === (ds.activeIndustry || 'tech-ai')) || {}).name || '互联网 / AI 产研') + '</span></div>' +
+    '<p class="muted compact" style="margin-bottom:12px">选择不同行业后，岗位需求、候选人案例、业务面试题与周期对账会一键切换为该行业的完整示例（切换前建议先导出当前备份）。</p>' +
+    '<div class="ind-grid">' + industries.map(ind =>
+      '<button class="ind-card ' + ((ds.activeIndustry || 'tech-ai') === ind.id ? 'active' : '') + '" data-cmd="workspace-industry" data-id="' + esc(ind.id) + '"><strong>' + esc(ind.name) + '</strong><small>' + esc(ind.tagline) + '</small></button>'
+    ).join('') + '</div></section>' +
+    '<section class="panel stack"><div class="split-line"><div><h2>工作台备份与重置</h2><p class="muted compact">所有编辑仅保存在当前浏览器 localStorage，不上传任何服务器。更换浏览器或清理缓存前建议先导出备份。</p></div>' +
+    '<div class="hgap">' + command('export', '', '导出备份', 'btn primary') + command('import', '', '恢复备份') + command('reset-open', '', '重置当前行业示例', 'btn danger') + '</div></div></section>' +
     '<section class="panel stack"><div class="toolbar"><h2>关联资料索引</h2>' + searchBox('搜索文档名称或日期', f.q) + '</div>' +
-    '<div class="meta">支持接入飞书、Notion、钉钉、Confluence 或本地知识库链接，当前核对至 ' + esc(seed.asOf) + '。</div>' +
+    '<div class="meta">支持接入飞书、Notion、钉钉、Confluence 或本地知识库链接，当前核对至 ' + esc(pack.asOf) + '。</div>' +
     rows.map(s =>
       '<div class="src-line">' +
       (s.url
@@ -117,7 +125,7 @@ function sourcesView() {
 }
 
 function sourceDetail(id) {
-  const s = seed.sources.find(s => s.id === id);
+  const s = (activePack().sources || []).find(s => s.id === id);
   if (!s) return;
   openDialog(
     s.title,
@@ -128,13 +136,23 @@ function sourceDetail(id) {
 }
 
 function render() {
+  syncChrome();
   const info = navPages.find(n => n[0] === page) || navPages[0];
   document.querySelector('#crumb').textContent = info[1];
   document.querySelector('#nav').innerHTML = navPages.map(([p, title, icon], i) =>
-    (i === 4 || i === 6 ? '<div class="nav-break" role="presentation"></div>' : '') +
+    (i === 2 || i === 6 ? '<div class="nav-break" role="presentation"></div>' : '') +
     '<button class="nav-btn ' + (p === page ? 'active' : '') + '" data-cmd="nav" data-id="' + p + '" ' + (p === page ? 'aria-current="page"' : '') + '><span class="ico" aria-hidden="true">' + icon + '</span>' + title + '</button>'
   ).join('');
-  const views = {home: homeView, roles: rolesView, cases: casesView, actions: actionsView, business: businessView, report: reportView, sources: sourcesView};
+  const views = {
+    home: homeView,
+    lifecycle: lifecycleView,
+    roles: rolesView,
+    cases: casesView,
+    actions: actionsView,
+    business: businessView,
+    report: reportView,
+    sources: sourcesView
+  };
   document.querySelector('#view').innerHTML = (storageError ? '<p class="note">' + esc(storageError) + '</p>' : '') + views[page]();
 }
 
@@ -148,6 +166,7 @@ function navigate(id, writeHash = true) {
 }
 
 document.addEventListener('input', ev => {
+  if (lifecycleInput(ev)) return;
   if (!ev.target.matches('[data-search]') || ev.isComposing) return;
   const pos = ev.target.selectionStart, val = ev.target.value;
   filters[page].q = val;
@@ -162,6 +181,7 @@ document.addEventListener('compositionend', ev => {
 });
 
 document.addEventListener('change', ev => {
+  if (lifecycleChange(ev)) return;
   if (ev.target.id === 'stage-filter') {
     filters.cases.stage = ev.target.value;
     render();
@@ -172,14 +192,14 @@ document.addEventListener('click', async ev => {
   const b = ev.target.closest('[data-cmd]');
   if (!b) return;
   const cmd = b.dataset.cmd, id = b.dataset.id;
-  if (recordEvent(cmd, id) || reportEvent(cmd, id)) return;
+  if (recordEvent(cmd, id) || reportEvent(cmd, id) || lifecycleEvent(cmd, id)) return;
   switch (cmd) {
     case 'nav': navigate(id); break;
     case 'close': closeDialog(); break;
     case 'tab': filters[page].tab = id; render(); break;
     case 'biz-detail': showBiz(id); break;
     case 'source-detail': sourceDetail(id); break;
-    case 'scope': openDialog('候选人收录范围', '<p>' + esc(seed.scope) + '</p>'); break;
+    case 'scope': openDialog('候选人收录范围', '<p>' + esc(activePack().scope || '') + '</p>'); break;
     case 'export': exportBackup(); break;
     case 'import': document.querySelector('#upload').click(); break;
     case 'restore-confirm':
@@ -192,16 +212,35 @@ document.addEventListener('click', async ev => {
     case 'reset-open':
       openDialog(
         '重置为示例数据',
-        '<p>此操作将清空当前浏览器中的所有本地编辑记录，恢复到初始示例状态。重置前会自动下载一份当前数据备份。</p>' +
+        '<p>此操作将清空当前浏览器中的所有本地编辑记录，恢复到当前行业的初始示例状态。重置前会自动下载一份当前数据备份。</p>' +
         '<div class="form-actions"><button class="btn" data-cmd="close">取消</button><button class="btn danger" data-cmd="reset-confirm">备份并重置</button></div>'
       );
       break;
     case 'reset-confirm':
       exportBackup();
-      await saveChange(d => Object.assign(d, emptyState()), '重置为初始示例数据', 'reset', 'seed');
+      await saveChange(d => Object.assign(d, emptyState(ds.activeIndustry || 'tech-ai')), '重置为初始示例数据', 'reset', 'seed');
       break;
+    case 'workspace-industry': {
+      const targetInd = (seed.presets?.industries || []).find(i => i.id === id);
+      if (!targetInd || id === (ds.activeIndustry || 'tech-ai')) break;
+      openDialog(
+        '切换行业示例工作台 · ' + targetInd.name,
+        '<p>将工作台的岗位需求、候选人跟进、业务面试题与周报对账切换为「' + esc(targetInd.name) + '」完整示例。切换前可勾选或手动导出当前记录。</p>' +
+        '<div class="form-actions"><button class="btn" data-cmd="close">取消</button><button class="btn primary" data-cmd="workspace-industry-confirm" data-id="' + esc(id) + '">确认切换行业示例</button></div>'
+      );
+      break;
+    }
+    case 'workspace-industry-confirm': {
+      const targetInd = (seed.presets?.industries || []).find(i => i.id === id);
+      if (!targetInd) break;
+      reportWeek = '';
+      if (typeof syncLifecycleIndustry === 'function') syncLifecycleIndustry(id);
+      await saveChange(d => Object.assign(d, emptyState(id)), '已切换至「' + targetInd.name + '」示例工作台', 'switch-industry', id);
+      break;
+    }
   }
 });
 
 window.addEventListener('popstate', () => navigate(location.hash.slice(1), false));
+syncChrome();
 navigate(location.hash.slice(1) || 'home', false);

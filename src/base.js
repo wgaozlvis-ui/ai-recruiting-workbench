@@ -1,32 +1,69 @@
 'use strict';
 const seed = JSON.parse(document.querySelector('#seed').textContent);
-const ws = seed.workspace || {};
-const STORE = ws.storageKey || 'ai-recruiting-workbench.v1';
+const STORE = seed.workspace?.storageKey || 'ai-recruiting-workbench.demo.v1';
 
-document.querySelector('#brand-org').textContent = ws.org || '团队空间';
-document.querySelector('#brand-product').textContent = ws.productName || '招聘 BP 工作台';
-document.querySelector('#owner-avatar').textContent = ws.ownerAvatar || (ws.ownerName || 'HR').slice(0, 1);
-document.querySelector('#owner-name').textContent = ws.ownerName || '招聘负责人';
-document.querySelector('#owner-role').textContent = ws.ownerRole || '招聘 BP';
+function packOf(industryId) {
+  if (industryId && industryId !== 'tech-ai' && seed.presets?.demoPacks?.[industryId]) {
+    return seed.presets.demoPacks[industryId];
+  }
+  return {
+    workspace: seed.workspace,
+    asOf: seed.asOf,
+    scope: seed.scope,
+    sources: seed.sources,
+    roles: seed.roles,
+    business: seed.business,
+    cases: seed.cases,
+    actions: seed.actions,
+    stats: seed.stats,
+    initialChecks: seed.initialChecks || {}
+  };
+}
 
-const emptyState = () => ({
-  version: 1,
-  revision: 'initial',
-  roles: structuredClone(seed.roles),
-  cases: structuredClone(seed.cases),
-  actions: structuredClone(seed.actions),
-  checks: structuredClone(seed.initialChecks || {}),
-  history: []
-});
+function activePack(state = ds) {
+  return packOf(state?.activeIndustry || 'tech-ai');
+}
 
-let ds = emptyState();
+function currentWorkspace(state = ds) {
+  return activePack(state).workspace || {};
+}
+
+const emptyState = (industryId = 'tech-ai') => {
+  const pack = packOf(industryId);
+  return {
+    version: 1,
+    activeIndustry: industryId,
+    revision: 'initial',
+    roles: structuredClone(pack.roles),
+    cases: structuredClone(pack.cases),
+    actions: structuredClone(pack.actions),
+    checks: structuredClone(pack.initialChecks || {}),
+    history: []
+  };
+};
+
+let ds = emptyState('tech-ai');
 let storageError = '';
+
+function syncChrome() {
+  const ws = currentWorkspace();
+  const ind = (seed.presets?.industries || []).find(i => i.id === (ds.activeIndustry || 'tech-ai'));
+  document.title = [ws.ownerName, ws.productName || '招聘 BP 工作台'].filter(Boolean).join(' · ');
+  document.querySelector('#brand-org').textContent = ws.org || '团队空间';
+  document.querySelector('#brand-product').textContent = ws.productName || '招聘 BP 工作台';
+  document.querySelector('#owner-avatar').textContent = ws.ownerAvatar || (ws.ownerName || 'HR').slice(0, 1);
+  document.querySelector('#owner-name').textContent = ws.ownerName || '招聘负责人';
+  document.querySelector('#owner-role').textContent = ws.ownerRole || '招聘 BP';
+  const badge = document.querySelector('#industry-badge');
+  if (badge && ind) badge.textContent = ind.name;
+}
 
 function esc(value) {
   return String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
 
 function day() {
+  const ws = currentWorkspace();
   return new Intl.DateTimeFormat('en-CA', {
     timeZone: ws.timeZone || 'Asia/Shanghai',
     year: 'numeric',
@@ -41,7 +78,8 @@ function plain(v) {
 
 function validState(v) {
   if (!plain(v) || v.version !== 1 || typeof v.revision !== 'string' || !plain(v.checks) || !Array.isArray(v.history)) return false;
-  const sourceIDs = new Set(seed.sources.map(s => s.id));
+  const pack = packOf(v.activeIndustry || 'tech-ai');
+  const sourceIDs = new Set((pack.sources || []).map(s => s.id));
   for (const [key, name] of [['roles', 'title'], ['cases', 'name'], ['actions', 'title']]) {
     if (!Array.isArray(v[key]) || !v[key].every(r =>
       plain(r) && typeof r.id === 'string' && r.id.length > 0 && typeof r[name] === 'string' &&
@@ -50,14 +88,14 @@ function validState(v) {
     const texts = ['track', 'stage', 'status', 'asOf', 'due', 'scope', 'priority', 'focus', 'role', 'notes', 'reason', 'owner', 'next', 'linkedRoleId', 'localEvidence'];
     if (v[key].some(r => texts.some(k => r[k] != null && typeof r[k] !== 'string'))) return false;
     const ids = new Set(v[key].map(r => r.id));
-    if (ids.size !== v[key].length || seed[key].some(r => !ids.has(r.id))) return false;
+    if (ids.size !== v[key].length || pack[key].some(r => !ids.has(r.id))) return false;
   }
-  for (const role of seed.roles.filter(r => r.key)) {
+  for (const role of pack.roles.filter(r => r.key)) {
     const row = v.roles.find(r => r.id === role.id);
     if (!row || row.key !== role.key || row.target !== role.target || v.roles.filter(r => r.key === role.key).length !== 1) return false;
   }
   for (const [key, r] of Object.entries(v.checks)) {
-    if (!seed.roles.some(role => role.key === key) || !plain(r) || typeof r.evidence !== 'string' ||
+    if (!pack.roles.some(role => role.key === key) || !plain(r) || typeof r.evidence !== 'string' ||
       !/^\d{4}-\d{2}-\d{2}$/.test(r.asOf) ||
       ['hired', 'issued', 'signed'].some(k => r[k] !== null && (!Number.isSafeInteger(r[k]) || r[k] < 0))) return false;
   }
@@ -119,7 +157,7 @@ async function saveChange(mutator, summary, type, id) {
   async function commit() {
     try {
       const raw = localStorage.getItem(STORE);
-      if (storageError && type !== 'restore' && type !== 'reset') {
+      if (storageError && type !== 'restore' && type !== 'reset' && type !== 'switch-industry') {
         notify(storageError);
         return false;
       }
@@ -128,7 +166,7 @@ async function saveChange(mutator, summary, type, id) {
         latest = JSON.parse(raw);
         if (!validState(latest)) throw Error('无法读取当前版本，请先恢复备份或重置。');
       }
-      if (latest.revision !== expected && type !== 'reset') {
+      if (latest.revision !== expected && type !== 'reset' && type !== 'switch-industry') {
         ds = latest;
         closeDialog();
         render();
@@ -140,7 +178,7 @@ async function saveChange(mutator, summary, type, id) {
       mutator(draft);
       const after = rowState(draft, type, id);
       const at = new Date().toISOString();
-      if (type !== 'reset') {
+      if (type !== 'reset' && type !== 'switch-industry') {
         draft.history.push({date: day(), at, type, id, summary, before, after: after ? structuredClone(after) : null});
       }
       draft.revision = crypto.randomUUID();
@@ -149,8 +187,9 @@ async function saveChange(mutator, summary, type, id) {
       ds = draft;
       storageError = '';
       closeDialog();
+      syncChrome();
       render();
-      notify(type === 'reset' ? '已重置为示例数据' : '已保存到本机');
+      notify(type === 'reset' ? '已重置为示例数据' : type === 'switch-industry' ? summary : '已保存到本机');
       return true;
     } catch (e) {
       notify(e.name === 'QuotaExceededError' ? '浏览器存储空间不足，请先导出备份。' : (e.message || '保存失败，请检查本地存储权限。'));
@@ -166,6 +205,7 @@ window.addEventListener('storage', e => {
     const incoming = JSON.parse(e.newValue);
     if (validState(incoming)) {
       ds = incoming;
+      syncChrome();
       render();
       if (dialog.open) notify('另一页面已更新数据。');
     }
@@ -173,7 +213,8 @@ window.addEventListener('storage', e => {
 });
 
 function srcLinks(ids) {
-  const list = (ids || []).map(id => seed.sources.find(s => s.id === id)).filter(Boolean);
+  const sources = activePack().sources || [];
+  const list = (ids || []).map(id => sources.find(s => s.id === id)).filter(Boolean);
   if (!list.length) return '';
   return '<div class="source-buttons">' + list.map(s =>
     s.url
@@ -193,7 +234,25 @@ function downloadFile(name, content, type) {
   setTimeout(() => URL.revokeObjectURL(u), 3000);
 }
 
+async function copyText(text, okMsg = '已复制到剪贴板') {
+  try {
+    await navigator.clipboard.writeText(text);
+    notify(okMsg);
+  } catch {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.append(ta);
+    ta.select();
+    document.execCommand('copy');
+    ta.remove();
+    notify(okMsg);
+  }
+}
+
 function exportBackup() {
+  const ws = currentWorkspace();
   const prefix = (ws.ownerName || 'HR') + '_招聘BP工作台备份_';
   downloadFile(prefix + day() + '.json', JSON.stringify({format: STORE, exportedAt: new Date().toISOString(), state: ds}, null, 2), 'application/json;charset=utf-8');
   notify('已导出工作台备份');
@@ -221,6 +280,7 @@ document.querySelector('#upload').addEventListener('change', async e => {
 
 const navPages = [
   ['home', '工作总览', '◫'],
+  ['lifecycle', '全流程招聘', '✦'],
   ['roles', '岗位需求', '▤'],
   ['cases', '候选人跟进', '◎'],
   ['actions', '跟进事项', '☑'],
@@ -239,9 +299,10 @@ const filters = {
 };
 
 function goals() {
-  const order = Array.isArray(ws.goalOrder) ? ws.goalOrder : [];
+  const pack = activePack();
+  const order = Array.isArray(pack.workspace?.goalOrder) ? pack.workspace.goalOrder : [];
   return ds.roles
-    .filter(x => x.key && seed.roles.some(s => s.id === x.id && s.key === x.key))
+    .filter(x => x.key && pack.roles.some(s => s.id === x.id && s.key === x.key))
     .sort((a, b) => {
       const ia = order.indexOf(a.key);
       const ib = order.indexOf(b.key);
@@ -262,7 +323,7 @@ function chip(text, color = '') {
 }
 
 function head(title, sub, button = '') {
-  return '<header class="page-head"><div><h1>' + esc(title) + '</h1><p>' + esc(sub) + '</p></div>' + button + '</header>';
+  return '<header class="page-head"><div><h1>' + esc(title) + '</h1><p>' + esc(sub) + '</p></div><div class="hgap">' + button + '</div></header>';
 }
 
 function pane(title, extra, body) {
@@ -332,7 +393,26 @@ function followUpItem(item) {
   return '<div class="list-row"><i class="dot" style="margin:8px 4px"></i><button class="copy" data-cmd="case-detail" data-id="' + esc(c.id) + '"><strong>' + esc(c.name) + ' · ' + esc(c.next || '联系候选人') + '</strong><span class="meta">' + esc(dueLabel(c.due)) + '　' + esc(c.role) + '</span></button></div>';
 }
 
+function funnelSnapshot() {
+  const total = ds.cases.length;
+  const count = re => ds.cases.filter(c => re.test(c.stage || '')).length;
+  const interviewing = count(/一面|复试|二面|终面|录用|Offer|已入职/);
+  const advanced = count(/复试|二面|终面|录用|Offer|已入职/);
+  const offered = count(/录用审批|Offer|已入职/);
+  const hired = count(/已入职|Offer 已签回/);
+  const pct = (a, b) => b ? Math.round((a / b) * 100) + '%' : '—';
+  return [
+    {label: '在库候选人', num: total, sub: '全流程样本'},
+    {label: '进入面试', num: interviewing, sub: '占比 ' + pct(interviewing, total)},
+    {label: '推进至复/终面', num: advanced, sub: '面推比 ' + pct(advanced, interviewing)},
+    {label: '审批 / Offer', num: offered, sub: '转化 ' + pct(offered, advanced)},
+    {label: '签回 / 已入职', num: hired, sub: '闭环 ' + pct(hired, offered)}
+  ];
+}
+
 function homeView() {
+  const pack = activePack();
+  const ws = pack.workspace || {};
   const g = goals();
   const total = g.reduce((s, r) => s + r.target, 0);
   const staff = g.map(r => ds.checks[r.key]?.hired);
@@ -350,18 +430,22 @@ function homeView() {
     '<div class="segments" aria-hidden="true">' + g.map((r, i) => ('<i class="palette' + (i % 5) + '"></i>').repeat(r.target)).join('') + '</div>' +
     '<div class="legend">' + g.map((r, i) => '<button data-cmd="role-detail" data-id="' + esc(r.id) + '"><i class="swatch palette' + (i % 5) + '"></i>' + esc(goalLabel(r)) + ' ' + r.target + ' 人</button>').join('') + '</div></div></section>';
 
+  const funnel = '<section class="panel stack"><div class="panel-head"><h2>实时招聘漏斗</h2>' + command('nav', 'lifecycle', '打开全流程招聘引擎 →', 'link-btn') + '</div><div class="funnel-bar">' +
+    funnelSnapshot().map(s => '<div class="funnel-step"><small>' + esc(s.label) + '</small><strong>' + s.num + '</strong><span>' + esc(s.sub) + '</span></div>').join('') +
+    '</div></section>';
+
   const highlights = Array.isArray(ws.highlights) ? ws.highlights : [];
   const changes = highlights.map(item =>
     '<button class="timeline-row" data-cmd="source-detail" data-id="' + esc(item.sourceId || '') + '"><time>' + esc(item.date) + '</time><span><strong>' + esc(item.title) + '</strong><small>' + esc(item.note) + '</small></span></button>'
   ).join('') || '<p class="empty">暂无业务动态记录</p>';
 
   const stats = '<section class="panel stack"><div class="panel-head"><h2>阶段招聘复盘</h2><span class="meta">按各期复盘口径统计</span></div><div class="history-stats">' +
-    seed.stats.map(s => '<div><span class="meta">' + esc(s.period) + '</span><div><strong>' + esc(s.value) + '</strong> ' + esc(s.unit) + ' · ' + esc(s.title) + '</div><p>' + esc(s.detail) + '</p>' +
+    (pack.stats || []).map(s => '<div><span class="meta">' + esc(s.period) + '</span><div><strong>' + esc(s.value) + '</strong> ' + esc(s.unit) + ' · ' + esc(s.title) + '</div><p>' + esc(s.detail) + '</p>' +
       (s.sources?.[0] ? command('source-detail', s.sources[0], '复盘依据', 'link-btn') : '') + '</div>').join('') + '</div></section>';
 
-  const subTitle = (ws.subtitle || '产研招聘跟进与交付记录') + '　/　资料核至 ' + esc(seed.asOf);
-  return head(ws.productName || '招聘 BP 工作台', subTitle, command('action-new', '', '＋ 记跟进', 'btn primary')) +
-    hero +
+  const subTitle = (ws.subtitle || '产研招聘跟进与交付记录') + '　/　资料核至 ' + esc(pack.asOf);
+  return head(ws.productName || '招聘 BP 工作台', subTitle, command('nav', 'lifecycle', '✦ 全流程招聘', 'btn') + command('action-new', '', '＋ 记跟进', 'btn primary')) +
+    hero + funnel +
     '<div class="overview-grid">' +
       pane('优先跟进', command('nav', 'actions', '全部 ' + queue.length + ' 件', 'link-btn'), queue.slice(0, 4).map(followUpItem).join('') || '<p class="empty">当前事项均已完成</p>') +
       pane('最近业务变化', command('nav', 'roles', '查看岗位', 'link-btn'), changes) +

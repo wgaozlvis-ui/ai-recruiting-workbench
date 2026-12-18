@@ -13,6 +13,7 @@ const workspace = JSON.parse(read(dataDir, 'workspace.json'));
 const roles = JSON.parse(read(dataDir, 'roles.json'));
 const business = JSON.parse(read(dataDir, 'business.json'));
 const pipeline = JSON.parse(read(dataDir, 'pipeline.json'));
+const presets = JSON.parse(read(dataDir, 'presets.json'));
 
 const sources = [
   ...(workspace.sources || []),
@@ -41,7 +42,8 @@ const seed = {
   stats: pipeline.stats,
   scope: pipeline.scope,
   initialChecks: pipeline.initialChecks || {},
-  sources
+  sources,
+  presets
 };
 
 const sourceIds = new Set(sources.map(s => s.id));
@@ -61,7 +63,19 @@ const pinned = Array.isArray(seed.workspace?.pinnedActions) ? seed.workspace.pin
 const rank = id => (pinned.includes(id) ? pinned.indexOf(id) : pinned.length);
 seed.actions.sort((a, b) => rank(a.id) - rank(b.id));
 
-const scripts = ['base.js', 'edit.js', 'report.js', 'views.js'].map(name => read(srcDir, name)).join('\n');
+// Validate industry demo packs as well
+for (const [indId, pack] of Object.entries(presets.demoPacks || {})) {
+  const packSources = new Set((pack.sources || []).map(s => s.id));
+  for (const row of [...(pack.roles || []), ...(pack.business || []), ...(pack.cases || []), ...(pack.actions || []), ...(pack.stats || [])]) {
+    for (const id of row.sources || []) {
+      if (!packSources.has(id)) {
+        throw new Error('Unknown source "' + id + '" in demoPack "' + indId + '" record "' + row.id + '"');
+      }
+    }
+  }
+}
+
+const scripts = ['base.js', 'edit.js', 'report.js', 'lifecycle.js', 'views.js'].map(name => read(srcDir, name)).join('\n');
 new vm.Script(scripts);
 
 const pageTitle = [seed.workspace?.ownerName, seed.workspace?.productName || '招聘 BP 工作台'].filter(Boolean).join(' · ');
@@ -90,5 +104,6 @@ console.log(JSON.stringify({
   cases: seed.cases.length,
   business: seed.business.length,
   actions: seed.actions.length,
-  sources: seed.sources.length
+  sources: seed.sources.length,
+  industries: (presets.industries || []).length
 }));

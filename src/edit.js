@@ -52,7 +52,7 @@ function recordDateTime(value) {
   if (!value) return '';
   const date = new Date(value);
   return Number.isNaN(date.valueOf()) ? String(value) : new Intl.DateTimeFormat('zh-CN', {
-    timeZone: ws.timeZone || 'Asia/Shanghai',
+    timeZone: currentWorkspace().timeZone || 'Asia/Shanghai',
     month: '2-digit',
     day: '2-digit',
     hour: '2-digit',
@@ -87,7 +87,8 @@ function recordHistory(type, id) {
 
 function recordDetail(type, row) {
   const history = recordHistory(type, row.id);
-  const first = seed[recordLists[type]].find(item => item.id === row.id) || history.find(item => item.after)?.after;
+  const pack = activePack();
+  const first = (pack[recordLists[type]] || []).find(item => item.id === row.id) || history.find(item => item.after)?.after;
   const defs = recordFields[type].slice();
   if (type === 'role') {
     if (row.key) defs.splice(2, 0, {key: 'target', label: '周期入职目标（人）'});

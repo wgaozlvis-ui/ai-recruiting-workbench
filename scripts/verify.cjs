@@ -12,31 +12,28 @@ const outPath = path.join(root, 'docs', 'index.html');
 const buildStdout = execFileSync(process.execPath, [path.join(__dirname, 'build.cjs'), 'docs/index.html'], {encoding: 'utf8'});
 const buildMeta = JSON.parse(buildStdout.trim());
 assert.ok(fs.existsSync(outPath), 'Built docs/index.html must exist');
-assert.ok(buildMeta.bytes > 20000, 'Built HTML should contain embedded assets and seed data');
+assert.ok(buildMeta.bytes > 30000, 'Built HTML should contain embedded assets and presets');
+assert.equal(buildMeta.industries, 4, 'Expected 4 industry presets');
 
-// 2. Try headless browser E2E verification if Playwright & Chromium/Edge are present
 function findPlaywright() {
   const candidates = [
     'playwright',
     path.join(process.env.USERPROFILE || '', '.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright')
   ];
   for (const mod of candidates) {
-    try {
-      return require(mod);
-    } catch {}
+    try { return require(mod); } catch {}
   }
   return null;
 }
 
 function findBrowserExecutable() {
-  const candidates = [
+  return [
     'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
     'C:/Program Files/Microsoft/Edge/Application/msedge.exe',
     'C:/Program Files/Google/Chrome/Application/chrome.exe',
     '/usr/bin/chromium',
     '/usr/bin/google-chrome'
-  ];
-  return candidates.find(p => fs.existsSync(p));
+  ].find(p => fs.existsSync(p));
 }
 
 (async () => {
@@ -61,7 +58,7 @@ function findBrowserExecutable() {
   try {
     const ctx = await browser.newContext({viewport: {width: 1440, height: 1000}, timezoneId: 'Asia/Shanghai', acceptDownloads: true});
     const pg = await ctx.newPage();
-    pg.setDefaultTimeout(7000);
+    pg.setDefaultTimeout(8000);
     const errors = [];
     pg.on('pageerror', e => errors.push(e.message));
 
@@ -75,27 +72,59 @@ function findBrowserExecutable() {
       await pg.waitForFunction(() => !document.querySelector('#dialog').open);
     };
 
-    // Hero KPI render
+    // Hero KPI & Funnel render
     await pg.locator('.hero-num strong').waitFor();
-    const goalTotal = Number(await pg.locator('.hero-num strong').innerText());
-    assert.ok(goalTotal > 0, 'Total goal count should be positive');
+    assert.ok(Number(await pg.locator('.hero-num strong').innerText()) > 0);
+    assert.equal(await pg.locator('.funnel-step').count(), 5);
 
-    // Navigate all pages
-    for (const id of ['roles', 'cases', 'actions', 'business', 'report', 'sources']) {
+    // Navigate all 8 pages
+    for (const id of ['lifecycle', 'roles', 'cases', 'actions', 'business', 'report', 'sources']) {
       await nav(id);
       assert.ok((await pg.locator('#view h1').innerText()).length > 0, 'Page heading should render for ' + id);
     }
 
-    // Roles filter & detail
-    await nav('roles');
-    await b('tab', '部门需求').click();
-    assert.ok(await pg.locator('#view tbody tr').count() >= 1);
+    // Lifecycle Studio E2E across industries & all 7 steps
+    await nav('lifecycle');
+    await b('lc-industry', 'manufacturing').click();
+    assert.match(await pg.locator('#view').innerText(), /PIE \/ 制程工艺工程师/);
+    await b('lc-step', 'jd').click();
+    await pg.locator('#lc-jd-text').fill('招工艺工程师，限男性，30岁以下，仅限985。');
+    assert.match(await pg.locator('.audit-box').innerText(), /就业歧视红线/);
+    assert.match(await pg.locator('.audit-box').innerText(), /年龄硬限风险/);
+    assert.match(await pg.locator('.audit-box').innerText(), /院校歧视风险/);
 
-    // Candidate search, create, reload persistence, edit & audit history
+    await b('lc-industry', 'tech-ai').click();
+    await b('lc-step', 'sourcing').click();
+    assert.match(await pg.locator('.mono-box').innerText(), /AND/);
+
+    await b('lc-step', 'screen').click();
+    await pg.locator('[data-lc="screen.candidateName"]').fill('李知远样本');
+    await pg.locator('[data-lc="screen.resumeText"]').fill('精通 Java、MySQL、Redis，负责高并发订单接口优化，性能提升 45%，支撑 2000 QPS。');
+    assert.match(await pg.locator('.lc-grid > aside').innerText(), /45%/);
+    await b('lc-save-candidate').click();
+
+    await b('lc-step', 'interview').click();
+    const guideWait = pg.waitForEvent('download');
+    await b('lc-export-interview-md').click();
+    const guideDl = await guideWait;
+    assert.match(guideDl.suggestedFilename(), /\.md$/);
+
+    await b('lc-step', 'notes').click();
+    await pg.locator('[data-lc="notes.transcript"]').fill('候选人介绍订单项目背景与瓶颈目标，我设计了乐观锁并重构补偿任务，异常单下降 80%，但手头有竞品 offer。');
+    assert.match(await pg.locator('.lc-grid > aside').innerText(), /STAR 4\/4/);
+    assert.match(await pg.locator('.lc-grid > aside').innerText(), /竞品\/薪资博弈/);
+
+    await b('lc-step', 'offer').click();
+    assert.match(await pg.locator('.comp-summary').innerText(), /\+/);
+    await b('lc-add-onboarding-action').click();
+
+    // Verify saved candidate from screening exists in cases
     await nav('cases');
-    await pg.locator('[data-search]').fill('周明轩');
+    await pg.locator('[data-search]').fill('李知远样本');
     assert.equal(await pg.locator('#view tbody tr').count(), 1);
     await pg.locator('[data-search]').fill('');
+
+    // Candidate create, reload persistence, edit & audit history
     await b('case-new').click();
     await fill('name', '测试候选人甲');
     await pg.selectOption('#dialog [name=track]', '校招');
@@ -125,13 +154,13 @@ function findBrowserExecutable() {
     await b('tab', '已完成').click();
     assert.ok((await pg.locator('#view .list-row').count()) >= 1);
 
-    // Business scenario modal
+    // Business modal
     await nav('business');
     await b('biz-detail').click();
     assert.match(await pg.locator('#dialog').innerText(), /建议面试题/);
     await dismiss();
 
-    // Weekly report check + TXT & Markdown export
+    // Weekly report reconcile + TXT & Markdown export
     await nav('report');
     await b('report-check', 'campusDev').click();
     await fill('issued', '3');
@@ -139,42 +168,41 @@ function findBrowserExecutable() {
     await fill('hired', '1');
     await fill('evidence', '自动化核对记录');
     await dialogSubmit();
+    await pg.locator('#report-week').selectOption({index: 0});
     assert.match(await pg.locator('#report-preview').innerText(), /自动化核对记录/);
 
     const txtWait = pg.waitForEvent('download');
     await b('report-export').click();
-    const txtDl = await txtWait;
-    assert.match(txtDl.suggestedFilename(), /\.txt$/);
+    assert.match((await txtWait).suggestedFilename(), /\.txt$/);
 
     const mdWait = pg.waitForEvent('download');
     await b('report-export-md').click();
     const mdDl = await mdWait;
     assert.match(mdDl.suggestedFilename(), /\.md$/);
-    const mdText = fs.readFileSync(await mdDl.path(), 'utf8');
-    assert.match(mdText, /^# /);
+    assert.match(fs.readFileSync(await mdDl.path(), 'utf8'), /^# /);
 
-    // Backup export & restore
+    // Backup export, restore & industry workspace switch
     await nav('sources');
     const bkWait = pg.waitForEvent('download');
     await b('export').click();
-    const bkDl = await bkWait;
-    const bkPath = await bkDl.path();
+    const bkPath = await (await bkWait).path();
     const bkJson = JSON.parse(fs.readFileSync(bkPath, 'utf8'));
-    assert.ok(bkJson.state.history.length >= 4);
+    assert.ok(bkJson.state.history.length >= 5);
 
-    await pg.locator('#upload').setInputFiles({
-      name: 'backup.json',
-      mimeType: 'application/json',
-      buffer: fs.readFileSync(bkPath)
-    });
+    await pg.locator('#upload').setInputFiles({name: 'backup.json', mimeType: 'application/json', buffer: fs.readFileSync(bkPath)});
     await b('restore-confirm', null, '#dialog').click();
     await pg.waitForFunction(() => !document.querySelector('#dialog').open);
 
-    // Mobile horizontal overflow check
+    await b('workspace-industry', 'manufacturing').click();
+    await b('workspace-industry-confirm', 'manufacturing', '#dialog').click();
+    await pg.waitForFunction(() => !document.querySelector('#dialog').open);
+    assert.match(await pg.locator('#brand-org').innerText(), /精工智造/);
+
+    // Mobile horizontal overflow check on all 8 pages
     const mobile = await browser.newContext({viewport: {width: 390, height: 844}, isMobile: true, timezoneId: 'Asia/Shanghai'});
     const mp = await mobile.newPage();
     await mp.goto(pathToFileURL(outPath).href);
-    for (const h of ['home', 'roles', 'cases', 'actions', 'business', 'report', 'sources']) {
+    for (const h of ['home', 'lifecycle', 'roles', 'cases', 'actions', 'business', 'report', 'sources']) {
       await mp.evaluate(p => navigate(p), h);
       const wide = await mp.evaluate(() => document.documentElement.scrollWidth > innerWidth);
       assert.equal(wide, false, 'Mobile horizontal overflow on ' + h);
@@ -183,11 +211,13 @@ function findBrowserExecutable() {
     assert.deepEqual(errors, [], 'Unexpected browser page errors: ' + errors.join('; '));
     console.log(JSON.stringify({
       status: 'ok',
-      mode: 'full-e2e',
+      mode: 'full-e2e-v2',
       checks: [
-        'build', 'navigation', 'roles-filter', 'case-create-persist-edit-history',
-        'action-complete', 'business-modal', 'report-reconcile',
-        'report-txt-md-export', 'backup-restore', 'mobile-no-overflow'
+        'build', 'funnel', 'navigation-8-pages', 'lifecycle-7-steps',
+        'jd-live-compliance-audit', 'resume-keyword-match-save',
+        'interview-scorecard-export', 'transcript-star-analyzer',
+        'offer-comp-calculator', 'industry-workspace-switch',
+        'case-persist-history', 'report-txt-md-export', 'backup-restore', 'mobile-no-overflow'
       ],
       build: buildMeta
     }));

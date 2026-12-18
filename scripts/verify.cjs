@@ -76,7 +76,7 @@ function findBrowserExecutable() {
     await pg.locator('.hero-num strong').waitFor();
     assert.ok(Number(await pg.locator('.hero-num strong').innerText()) > 0);
     assert.equal(await pg.locator('.funnel-step').count(), 5);
-    await b('lc-jump-screen').click();
+    await pg.locator('.quick-bar [data-cmd="lc-jump-screen"]').click();
     assert.match(await pg.locator('#view').innerText(), /直接上传或拖拽简历文件/);
     await pg.locator('#resume-upload').setInputFiles([
       {
@@ -109,7 +109,7 @@ function findBrowserExecutable() {
     await dialogSubmit();
     assert.match(await pg.locator('#lc-role').innerText(), /高级前端架构师/);
 
-    await b('lc-industry', 'manufacturing').click();
+    await pg.locator('#lc-industry').selectOption('manufacturing');
     assert.match(await pg.locator('#view').innerText(), /PIE \/ 制程工艺工程师/);
     await b('lc-step', 'jd').click();
     await pg.locator('#lc-jd-text').fill('招工艺工程师，限男性，30岁以下，仅限985。');
@@ -117,7 +117,7 @@ function findBrowserExecutable() {
     assert.match(await pg.locator('.audit-box').innerText(), /年龄硬限风险/);
     assert.match(await pg.locator('.audit-box').innerText(), /院校歧视风险/);
 
-    await b('lc-industry', 'tech-ai').click();
+    await pg.locator('#lc-industry').selectOption('tech-ai');
     await b('lc-step', 'sourcing').click();
     assert.match(await pg.locator('.mono-box').innerText(), /AND/);
 

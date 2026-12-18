@@ -10,18 +10,32 @@
 <body>
 <div class="frame">
  <aside class="side">
-  <div class="brand"><i class="brand-mark" aria-hidden="true"><b></b><b></b><b></b></i><div><span id="brand-org"></span><small id="brand-product"></small></div></div>
+  <div class="brand">
+   <i class="brand-mark" aria-hidden="true"><b></b><b></b><b></b></i>
+   <div><span id="brand-org"></span><small id="brand-product"></small></div>
+  </div>
   <nav id="nav" aria-label="工作台导航"></nav>
-  <button class="side-foot" data-cmd="workspace-settings" title="自定义公司名称、负责人与招聘周期"><span class="avatar" id="owner-avatar"></span><span class="foot-meta"><strong id="owner-name"></strong><small id="owner-role"></small></span><span class="foot-gear" aria-hidden="true">⚙</span></button>
+  <button class="side-foot" data-cmd="workspace-settings" title="自定义公司名称、负责人与招聘周期">
+   <span class="avatar" id="owner-avatar"></span>
+   <span class="foot-meta"><strong id="owner-name"></strong><small id="owner-role"></small></span>
+   <span class="foot-gear" aria-hidden="true">⚙</span>
+  </button>
  </aside>
  <div class="workspace">
-  <div class="top">
-   <span>个人工作空间 <b>/</b> <strong id="crumb">工作总览</strong></span>
-   <div class="top-right">
-    <button class="ind-badge" data-cmd="nav" data-id="lifecycle" title="切换行业与全流程招聘模板"><span id="industry-badge">互联网 / AI 产研</span></button>
-    <span class="edition"><i></i>本地优先 · 数据仅存本机</span>
+  <header class="top">
+   <div class="top-left">
+    <span class="crumb-root">工作台</span><b aria-hidden="true">/</b><strong id="crumb">工作总览</strong>
+    <button class="ind-badge" data-cmd="nav" data-id="sources" title="切换行业示例库"><span class="ind-dot"></span><span id="industry-badge">互联网 / AI 产研</span></button>
    </div>
-  </div>
+   <div class="top-right">
+    <div class="quick-bar">
+     <button class="q-btn" data-cmd="lc-jump-screen" title="直接上传 PDF/Word/TXT 简历初筛">📄 传简历</button>
+     <button class="q-btn" data-cmd="case-new" title="快速登记候选人">＋ 候选人</button>
+     <button class="q-btn primary" data-cmd="action-new" title="记录待办跟进">＋ 记跟进</button>
+    </div>
+    <span class="edition" title="所有数据仅保存在当前浏览器 localStorage"><i></i>本地优先</span>
+   </div>
+  </header>
   <main id="view" tabindex="-1"></main>
  </div>
 </div>

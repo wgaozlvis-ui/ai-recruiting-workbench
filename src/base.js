@@ -458,15 +458,26 @@ function openWorkspaceSettings() {
   });
 }
 
+const navIcons = {
+  home: '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>',
+  lifecycle: '<svg viewBox="0 0 24 24"><path d="M12 3l2.2 5.3L20 10l-5.8 1.7L12 17l-2.2-5.3L4 10l5.8-1.7z"/><path d="M19 16l1 2.2 2.2 1-2.2 1-1 2.2-1-2.2-2.2-1 2.2-1z"/></svg>',
+  roles: '<svg viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M3 13h18"/></svg>',
+  cases: '<svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
+  actions: '<svg viewBox="0 0 24 24"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>',
+  business: '<svg viewBox="0 0 24 24"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>',
+  report: '<svg viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg>',
+  sources: '<svg viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>'
+};
+
 const navPages = [
-  ['home', '工作总览', '◫'],
-  ['lifecycle', '全流程招聘', '✦'],
-  ['roles', '岗位需求', '▤'],
-  ['cases', '候选人跟进', '◎'],
-  ['actions', '跟进事项', '☑'],
-  ['business', '业务与面试', '◇'],
-  ['report', '周报与对账', '▥'],
-  ['sources', '资料与备份', '▧']
+  ['home', '工作总览', navIcons.home],
+  ['lifecycle', '全流程招聘', navIcons.lifecycle],
+  ['roles', '岗位需求', navIcons.roles],
+  ['cases', '候选人跟进', navIcons.cases],
+  ['actions', '跟进事项', navIcons.actions],
+  ['business', '业务与面试', navIcons.business],
+  ['report', '周报与对账', navIcons.report],
+  ['sources', '资料与备份', navIcons.sources]
 ];
 
 let page = 'home';
@@ -626,7 +637,7 @@ function homeView() {
       (s.sources?.[0] ? command('source-detail', s.sources[0], '复盘依据', 'link-btn') : '') + '</div>').join('') + '</div></section>';
 
   const subTitle = (ws.subtitle || '产研招聘跟进与交付记录') + '　/　资料核至 ' + esc(pack.asOf);
-  return head(ws.productName || '招聘 BP 工作台', subTitle, command('lc-jump-screen', '', '📄 上传简历初筛', 'btn') + command('nav', 'lifecycle', '✦ 全流程招聘', 'btn') + command('action-new', '', '＋ 记跟进', 'btn primary')) +
+  return head(ws.productName || '招聘 BP 工作台', subTitle, command('nav', 'lifecycle', '✦ 进入全流程招聘引擎', 'btn primary')) +
     hero + slaStrip + funnel +
     '<div class="overview-grid">' +
       pane('优先跟进', command('nav', 'actions', '全部 ' + queue.length + ' 件', 'link-btn'), queue.slice(0, 4).map(followUpItem).join('') || '<p class="empty">当前事项均已完成</p>') +

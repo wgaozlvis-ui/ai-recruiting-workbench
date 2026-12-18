@@ -238,24 +238,22 @@ function lifecycleView() {
   );
 
   const roleOptions = getRoleTemplatesForIndustry(ind);
-  const selector = '<section class="panel"><div class="panel-head"><h2>第一步：选择行业与岗位类型</h2><span class="meta">' + industries.length + ' 大真实主流行业 · 支持自定义新增岗位</span></div>' +
-    '<div class="ind-grid">' + industries.map(item =>
-      '<button class="ind-card ' + (item.id === ind.id ? 'active' : '') + '" data-cmd="lc-industry" data-id="' + esc(item.id) + '">' +
-      '<strong>' + esc(item.name) + '</strong><small>' + esc(item.tagline) + '</small></button>'
-    ).join('') + '</div>' +
-    '<div class="toolbar" style="margin-bottom:0">' +
-    '<label class="hgap"><span class="meta">岗位模板</span><select id="lc-role">' + roleOptions.map(r =>
+  const selector = '<section class="panel lc-bar"><div class="lc-bar-controls">' +
+    '<label class="hgap"><span class="meta">行业</span><select id="lc-industry">' + industries.map(item =>
+      '<option value="' + esc(item.id) + '"' + (item.id === ind.id ? ' selected' : '') + '>' + esc(item.name) + '</option>'
+    ).join('') + '</select></label>' +
+    '<label class="hgap"><span class="meta">岗位</span><select id="lc-role">' + roleOptions.map(r =>
       '<option value="' + esc(r.id) + '"' + (r.id === role.id ? ' selected' : '') + '>' + esc((r.isCustom ? '★ ' : '') + r.name) + '</option>'
     ).join('') + '<option value="__NEW__">＋ 新增自定义岗位...</option></select></label>' +
-    command('lc-new-role', '', '＋ 新增岗位', 'btn primary') +
-    (role?.isCustom ? command('lc-delete-role', role.id, '删除此自定义岗位', 'btn danger') : '') +
-    '<label class="hgap"><span class="meta">招聘类型</span><select id="lc-track">' + ['校社招均可', '校招', '社招'].map(t =>
+    '<label class="hgap"><span class="meta">类型</span><select id="lc-track">' + ['校社招均可', '校招', '社招'].map(t =>
       '<option value="' + esc(t) + '"' + (t === lcState.track ? ' selected' : '') + '>' + esc(t) + '</option>'
     ).join('') + '</select></label>' +
-    command('lc-reload-tpl', '', '重置为该岗位默认模板', 'btn') +
+    command('lc-new-role', '', '＋ 新增岗位', 'btn primary') +
+    (role?.isCustom ? command('lc-delete-role', role.id, '删除', 'btn danger') : '') +
+    command('lc-reload-tpl', '', '重置模板', 'btn') +
     '</div>' +
     (ind.reality
-      ? '<div class="reality-box"><div><strong>⚠ ' + esc(ind.shortName) + '真实招聘高频痛点</strong>' + esc(ind.reality.painPoints) + '</div><div><strong>✅ HR / HRBP 一线必查锚点</strong>' + esc(ind.reality.mustVerify) + '</div></div>'
+      ? '<div class="reality-pill" style="width:100%"><div><strong>⚠ ' + esc(ind.shortName) + '高频痛点：</strong>' + esc(ind.reality.painPoints) + '</div><div><strong>✅ 一线必查锚点：</strong>' + esc(ind.reality.mustVerify) + '</div></div>'
       : '') +
     '</section>';
 
@@ -704,6 +702,11 @@ function openNewRoleTemplateDialog() {
 }
 
 function lifecycleChange(ev) {
+  if (ev.target.id === 'lc-industry') {
+    loadTemplateIntoState(ev.target.value, '');
+    render();
+    return true;
+  }
   if (ev.target.id === 'lc-role') {
     if (ev.target.value === '__NEW__') {
       ev.target.value = lcState.roleId;

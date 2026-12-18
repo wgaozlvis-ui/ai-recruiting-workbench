@@ -53,10 +53,11 @@
 - **候选人表格 + 看板（Kanban）双视图**：5 阶段漏斗泳道一目了然，支持一键推进阶段并自动写入变更审计历史。
 - **CSV 批量导入去重 & Excel 一键导出**：无缝承接 BOSS直聘 / 猎聘 / 飞书导出的候选人表，按「姓名 + 岗位」智能去重合并；导出自带 UTF-8 BOM，Windows Excel 打开零乱码。
 - **直接上传简历即初筛（`.pdf` / `.docx` / `.txt` / `.md`）**：工作台内置纯本地零依赖文件解析器与拖拽上传区，支持单份与多份批量上传自动排序、自动提取候选人姓名与量化成果、自动计算 JD 关键词覆盖率并预估四维评分（数据完全不出本机）。
+- **HRIS / 招聘平台无缝接入（[`adapters/`](adapters/README.md)）**：支持**飞书招聘、Moka、北森、BOSS直聘、猎聘、钉钉**导出 CSV 自动识别字段并归一化阶段；支持「周报与对账」一键 **Webhook 推送飞书/钉钉/企业微信群**；同时提供零依赖 [`adapters/feishu-hire.mjs`](adapters/feishu-hire.mjs) 脚本通过飞书 OpenAPI 拉取职位与投递数据。
 - **零代码自定义工作台设置**：非技术 HR 无需装 Node 或改代码，点击左下角即可直接修改公司名、个人姓名、角色头衔与招聘周期。
 - **工程级本地可靠性**：`navigator.locks` + `revision` 乐观并发锁、字段级变更日志、恢复/重置前自动 JSON 快照备份、移动端完整响应式。
 
-### 2. 全生命周期 12 个 HR / HRBP Agent Skills（`skills/`）
+### 2. 全生命周期 13 个 HR / HRBP Agent Skills（`skills/`）
 
 标准 `SKILL.md` 规范，直接兼容 **Claude Code、Codex、Cursor、Antigravity**：
 
@@ -74,6 +75,7 @@
 | 9 | [`onboarding-30-60-90`](skills/onboarding-30-60-90/SKILL.md) | **入职融入防流失**：T+1/T-7/T-1 保温日历、30/60/90 天里程碑与试用期回访提纲 |
 | 10 | [`recruiting-weekly-report`](skills/recruiting-weekly-report/SKILL.md) | **去重统计与周报**：多渠道候选人清洗去重、漏斗周报与工作台增量 JSON 生成 |
 | 11 | [`pipeline-diagnosis`](skills/pipeline-diagnosis/SKILL.md) | **漏斗瓶颈诊断**：0–100 招聘就绪度评分（Hiring Readiness Score）与 7 天破局动作 |
+| 12 | [`hris-connector`](skills/hris-connector/SKILL.md) | **HRIS 系统接入**：飞书招聘、Moka、北森、BOSS直聘、钉钉 CSV 映射、Webhook 与 OpenAPI 同步 |
 
 ---
 

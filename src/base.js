@@ -439,27 +439,83 @@ function downloadCsvTemplate() {
   notify('已下载 CSV 导入模板');
 }
 
+function detectHrisSource(headers) {
+  const joined = headers.join('|');
+  if (/投递职位|招聘阶段|投递渠道|飞书/.test(joined)) return 'feishu';
+  if (/应聘职位|用人部门|简历来源/.test(joined)) return 'moka';
+  if (/牛人|沟通过|活跃时间/.test(joined)) return 'boss';
+  if (/候选人姓名|应聘岗位|当前阶段/.test(joined)) return 'workbench';
+  return 'generic';
+}
+
+function normalizeHrisStage(rawStage) {
+  const s = String(rawStage || '').trim();
+  if (!s) return '待筛选';
+  const rules = [
+    [/已入职|报到成功|已转正/, '已入职'],
+    [/Offer\s*已签|已接受\s*Offer|待入职|拟入职/i, 'Offer 已签回'],
+    [/Offer\s*已发|已发\s*Offer|待确认\s*Offer|Offer\s*沟通/i, 'Offer 已发'],
+    [/录用审批|审批中|定薪审批|谈薪/, '录用审批中'],
+    [/终面未通过|HR面未通过|Offer\s*拒绝|拒签/i, '终面未通过'],
+    [/终面通过|HR面通过/, '终面通过'],
+    [/终面待反馈|待终面反馈/, '终面待反馈'],
+    [/待终面|终面已排期|安排终面/, '待终面'],
+    [/二面通过|复试通过/, '二面通过'],
+    [/复试待反馈|二面待反馈/, '复试待反馈'],
+    [/复试|二面|三面/, '复试已排期'],
+    [/一面通过|初试通过/, '一面通过'],
+    [/一面待反馈|初试待反馈/, '一面待反馈'],
+    [/一面|初试|待面试|已约面/, '待一面'],
+    [/邀约|沟通中|待联系|已联系/, '邀约中'],
+    [/已淘汰|未通过|不匹配|淘汰|筛选淘汰/, '已淘汰'],
+    [/已退出|放弃|候选人放弃|爽约/, '已退出'],
+    [/暂缓|挂起|人才库/, '暂缓'],
+    [/初筛|用人部门筛选|简历筛选|待筛选|新简历/, '待筛选']
+  ];
+  for (const [re, target] of rules) {
+    if (re.test(s)) return target;
+  }
+  return s;
+}
+
+const hrisSourceLabels = {
+  feishu: '飞书招聘 (Feishu Hire)',
+  moka: 'Moka / 北森 HRIS',
+  boss: 'BOSS直聘 / 猎聘',
+  workbench: '本工作台标准表',
+  generic: '通用招聘表格'
+};
+
 document.querySelector('#csv-upload').addEventListener('change', async e => {
   const file = e.target.files[0];
   e.target.value = '';
   if (!file) return;
   try {
-    const rows = parseCsv(await file.text());
-    if (rows.length < 2) throw Error('CSV 至少需要包含表头与一行数据。');
-    const hdr = rows[0].map(h => h.toLocaleLowerCase());
+    const rawText = await file.text();
+    const rows = parseCsv(rawText);
+    if (rows.length < 2) throw Error('表格至少需要包含表头与一行数据。');
+    const hdrRaw = rows[0];
+    const hdr = hdrRaw.map(h => h.toLocaleLowerCase());
+    const sourceType = detectHrisSource(hdrRaw);
     const col = (...names) => hdr.findIndex(h => names.some(n => h.includes(n)));
     const idx = {
-      name: col('姓名', '候选人', 'name'),
-      track: col('类型', '渠道', 'track'),
-      role: col('岗位', '职位', 'role'),
-      stage: col('阶段', '状态', 'stage'),
-      asOf: col('进展日期', '确认日期', '日期', 'asof'),
+      name: col('候选人姓名', '牛人姓名', '姓名', 'name'),
+      track: col('招聘类型', '招聘渠道', '投递渠道', '渠道', '类型', 'track'),
+      role: col('投递职位', '应聘岗位', '应聘职位', '沟通职位', '职位', '岗位', 'role'),
+      stage: col('招聘阶段', '当前阶段', '阶段', '状态', 'stage'),
+      asOf: col('最新进展时间', '进展日期', '确认日期', '更新时间', '投递时间', '日期', 'asof'),
       due: col('跟进日', '下次', 'due'),
-      next: col('下一步', '动作', 'next'),
-      notes: col('备注', '记录', '评语', 'notes')
+      next: col('下一步', '待办', '动作', 'next'),
+      notes: col('备注', '记录', '评语', '面试评价', 'notes')
     };
-    if (idx.name < 0 || idx.role < 0) throw Error('表头须包含「候选人姓名」和「应聘岗位」两列。');
+    if (idx.name < 0 || idx.role < 0) {
+      throw Error('未识别到「姓名」或「岗位/职位」列（当前表头：' + hdrRaw.slice(0, 6).join(' / ') + '）。');
+    }
     const norm = s => String(s ?? '').normalize('NFKC').toLocaleLowerCase().replace(/\s+/g, '');
+    const parseIso = v => {
+      const m = String(v || '').match(/(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
+      return m ? m[1] + '-' + m[2].padStart(2, '0') + '-' + m[3].padStart(2, '0') : '';
+    };
     let added = 0, updated = 0, skipped = 0;
     const ok = await saveChange(draft => {
       for (const r of rows.slice(1)) {
@@ -468,11 +524,12 @@ document.querySelector('#csv-upload').addEventListener('change', async e => {
         if (!name || !role) { skipped++; continue; }
         const trackRaw = idx.track >= 0 ? (r[idx.track] || '').trim() : '';
         const track = /校/.test(trackRaw) ? '校招' : '社招';
-        const stage = (idx.stage >= 0 ? (r[idx.stage] || '').trim() : '') || '待筛选';
-        const asOf = /^\d{4}-\d{2}-\d{2}$/.test(r[idx.asOf] || '') ? r[idx.asOf] : day();
-        const due = /^\d{4}-\d{2}-\d{2}$/.test(r[idx.due] || '') ? r[idx.due] : '';
+        const rawStage = idx.stage >= 0 ? (r[idx.stage] || '').trim() : '';
+        const stage = normalizeHrisStage(rawStage);
+        const asOf = parseIso(idx.asOf >= 0 ? r[idx.asOf] : '') || day();
+        const due = parseIso(idx.due >= 0 ? r[idx.due] : '');
         const next = idx.next >= 0 ? (r[idx.next] || '').trim() : '';
-        const notes = idx.notes >= 0 ? (r[idx.notes] || '').trim() : '';
+        const notes = [rawStage && rawStage !== stage ? '原系统阶段：' + rawStage : '', idx.notes >= 0 ? (r[idx.notes] || '').trim() : ''].filter(Boolean).join('｜');
         const existing = draft.cases.find(c => norm(c.name) === norm(name) && norm(c.role) === norm(role));
         if (existing) {
           if (asOf >= (existing.asOf || '')) {
@@ -482,7 +539,7 @@ document.querySelector('#csv-upload').addEventListener('change', async e => {
             if (next) existing.next = next;
             if (notes) existing.notes = [existing.notes, notes].filter(Boolean).join('\n');
             existing.localUpdatedAt = new Date().toISOString();
-            existing.localEvidence = 'CSV 批量导入去重更新（' + file.name + '）';
+            existing.localEvidence = hrisSourceLabels[sourceType] + ' 批量导入去重更新（' + file.name + '）';
             updated++;
           } else {
             skipped++;
@@ -493,15 +550,15 @@ document.querySelector('#csv-upload').addEventListener('change', async e => {
             name, track, role, stage, asOf, due, next, notes,
             sources: [],
             localUpdatedAt: new Date().toISOString(),
-            localEvidence: 'CSV 批量导入新增（' + file.name + '）'
+            localEvidence: hrisSourceLabels[sourceType] + ' 批量导入新增（' + file.name + '）'
           });
           added++;
         }
       }
-    }, 'CSV 批量导入候选人（新增 ' + added + ' / 去重更新 ' + updated + '）', 'import', 'csv');
-    if (ok) notify('导入完成：新增 ' + added + ' 人，去重更新 ' + updated + ' 人' + (skipped ? '，跳过 ' + skipped + ' 行' : ''));
+    }, hrisSourceLabels[sourceType] + ' 导入（新增 ' + added + ' / 去重更新 ' + updated + '）', 'import', 'csv');
+    if (ok) notify('已识别【' + hrisSourceLabels[sourceType] + '】：新增 ' + added + ' 人，去重更新 ' + updated + ' 人' + (skipped ? '，跳过 ' + skipped + ' 行' : ''));
   } catch (err) {
-    notify('CSV 导入失败：' + (err.message || '请检查文件格式（建议先下载模板）'));
+    notify('导入失败：' + (err.message || '请检查 CSV 格式（建议先下载模板）'));
   }
 });
 

@@ -168,7 +168,8 @@ function reportView() {
     '<label>报告周 <select id="report-week">' + opts + '</select></label>' +
     '<button class="btn" data-cmd="report-copy">复制草稿</button>' +
     '<button class="btn" data-cmd="report-export">导出 TXT</button>' +
-    '<button class="btn" data-cmd="report-export-md">导出 Markdown</button></div>' +
+    '<button class="btn" data-cmd="report-export-md">导出 Markdown</button>' +
+    '<button class="btn primary" data-cmd="report-webhook-open">📡 推送飞书/钉钉群</button></div>' +
     '<div id="report-preview" tabindex="0" style="white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.85;font-size:14px">' + esc(weekly.draft) + '</div>' +
     (weekly.sourceIds.length ? '<h3 class="sources-heading">周报依据</h3>' + srcLinks(weekly.sourceIds) : '') + '</section>';
 }
@@ -227,12 +228,57 @@ async function reportCopy(value) {
   await copyText(value, '周报草稿已复制');
 }
 
+function openWebhookPushDialog(text) {
+  const savedUrl = localStorage.getItem(STORE + '.webhook') || '';
+  openDialog(
+    '推送周报到飞书 / 钉钉 / 企业微信群',
+    '<p class="muted compact">填入群自定义机器人的 Webhook 地址（仅保存在本机浏览器）。支持飞书（open.feishu.cn）、钉钉与企业微信格式自动适配。</p>' +
+    '<form id="webhook-form" class="blockgap"><div class="form-grid">' +
+    '<label class="field wide"><span>群机器人 Webhook URL *</span><input name="url" type="url" required placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/..." value="' + esc(savedUrl) + '"></label>' +
+    '</div><p id="webhook-status" class="form-note" role="alert"></p>' +
+    '<div class="form-actions"><button type="button" class="btn" data-cmd="report-cancel">取消</button><button type="button" class="btn" id="webhook-copy-curl">复制 curl 命令（防跨域备用）</button><button type="submit" class="btn primary">立即发送</button></div></form>'
+  );
+  const form = document.querySelector('#webhook-form');
+  const buildPayload = url => {
+    if (/dingtalk/i.test(url)) return {msgtype: 'markdown', markdown: {title: '招聘周报', text}};
+    if (/qyapi\.weixin/i.test(url)) return {msgtype: 'markdown', markdown: {content: text}};
+    return {msg_type: 'text', content: {text}};
+  };
+  document.querySelector('#webhook-copy-curl')?.addEventListener('click', () => {
+    const url = form.elements.url.value.trim() || 'https://open.feishu.cn/open-apis/bot/v2/hook/YOUR_TOKEN';
+    const payload = JSON.stringify(buildPayload(url));
+    const cmd = 'curl -X POST "' + url + '" -H "Content-Type: application/json" -d \'' + payload.replace(/'/g, "'\\''") + "'";
+    void copyText(cmd, '已复制 curl 推送命令');
+  });
+  form?.addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const url = form.elements.url.value.trim();
+    if (!/^https:\/\/[^\s]+$/.test(url)) { notify('请输入有效的 https:// Webhook 地址'); return; }
+    localStorage.setItem(STORE + '.webhook', url);
+    const statusEl = document.querySelector('#webhook-status');
+    statusEl.textContent = '正在发送...';
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(buildPayload(url))
+      });
+      if (!res.ok) throw Error('HTTP ' + res.status);
+      closeDialog();
+      notify('周报已成功推送到群机器人！');
+    } catch {
+      statusEl.textContent = '浏览器直连被目标平台 CORS 跨域策略拦截。请点击下方「复制 curl 命令」，或使用项目 adapters/feishu-hire.mjs 本地转发。';
+    }
+  });
+}
+
 function reportEvent(cmd, id) {
   if (cmd === 'report-check') { reportCheckDialog(id); return true; }
   if (cmd === 'report-cancel') { closeDialog(); return true; }
-  if (!['report-copy', 'report-export', 'report-export-md'].includes(cmd)) return false;
+  if (!['report-copy', 'report-export', 'report-export-md', 'report-webhook-open'].includes(cmd)) return false;
   const preview = document.getElementById('report-preview');
   if (!preview) return false;
+  if (cmd === 'report-webhook-open') { openWebhookPushDialog(preview.textContent); return true; }
   const ws = currentWorkspace();
   const prefix = (ws.ownerName || 'HR') + '招聘周报_';
   if (cmd === 'report-copy') { void reportCopy(preview.textContent); return true; }

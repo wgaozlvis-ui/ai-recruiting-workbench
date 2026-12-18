@@ -35,6 +35,7 @@ description: 全流程多行业招聘总控路由（Orchestrator Skill）。自�
 | **⑨ 入职融入** | “发完 Offer 怕被鸽”“写个 30/60/90 天试用期计划” | `onboarding-30-60-90` |
 | **⑩ 漏斗与周报** | “整理本周招聘周报”“把杂乱候选人表格去重” | `recruiting-weekly-report` |
 | **⑪ 招聘诊断** | “这个岗招了两个月招不到人，帮我诊断卡在哪” | `pipeline-diagnosis` |
+| **⑫ HRIS 系统接入** | “怎么接入飞书招聘 / Moka / 北森 / 钉钉 / Webhook” | `hris-connector` |
 
 ## 通用输出铁律
 

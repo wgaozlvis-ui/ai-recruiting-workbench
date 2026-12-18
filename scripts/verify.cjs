@@ -163,6 +163,13 @@ function findBrowserExecutable() {
     await pg.locator('#csv-upload').setInputFiles({name: 'batch.csv', mimeType: 'text/csv', buffer: Buffer.from(sampleCsv, 'utf8')});
     await pg.locator('[data-search]').fill('赵凌云CSV');
     assert.equal(await pg.locator('#view tbody tr').count(), 1);
+
+    // Test Feishu Hire exported CSV auto-detection & stage normalization ("Offer 沟通" -> "Offer 已发")
+    const feishuCsv = '\uFEFF候选人姓名,投递职位,招聘阶段,投递渠道,最新进展时间\n吴思哲飞书,AI应用工程师,Offer 沟通,社招内推,2026/12/15\n';
+    await pg.locator('#csv-upload').setInputFiles({name: 'feishu_export.csv', mimeType: 'text/csv', buffer: Buffer.from(feishuCsv, 'utf8')});
+    await pg.locator('[data-search]').fill('吴思哲飞书');
+    assert.equal(await pg.locator('#view tbody tr').count(), 1);
+    assert.match(await pg.locator('#view tbody').innerText(), /Offer 已发/);
     await pg.locator('[data-search]').fill('');
 
     // Verify saved candidate from screening exists in cases

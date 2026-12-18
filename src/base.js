@@ -75,14 +75,127 @@ if (location.protocol.startsWith('http') && 'serviceWorker' in navigator) {
   navigator.serviceWorker.register('./sw.js').catch(() => {});
 }
 
+const CLOUD_KEY = STORE + '.cloud.v1';
+
+function getCloudConfig() {
+  try {
+    return JSON.parse(localStorage.getItem(CLOUD_KEY) || '{}') || {};
+  } catch {
+    return {};
+  }
+}
+
+function saveCloudConfig(cfg) {
+  try {
+    localStorage.setItem(CLOUD_KEY, JSON.stringify(cfg));
+  } catch {}
+}
+
 function updateSaveIndicator(msg) {
   const el = document.querySelector('#save-status-text');
   if (!el) return;
   if (msg) { el.textContent = msg; return; }
+  const cloud = getCloudConfig();
   if (linkedFileName) {
     el.textContent = '已同步 · ' + linkedFileName + (lastSavedAt ? ' (' + lastSavedAt + ')' : '');
+  } else if (cloud.token && cloud.gistId && cloud.autoPush) {
+    el.textContent = lastSavedAt ? '☁ 已云同步 ' + lastSavedAt : '☁ 云同步已开启';
   } else {
     el.textContent = lastSavedAt ? '已存本机 ' + lastSavedAt : '已自动存本机';
+  }
+}
+
+async function pushToCloudGist({silent = false} = {}) {
+  const cfg = getCloudConfig();
+  if (!cfg.token) {
+    if (!silent) notify('请先配置 GitHub Token（仅需 gist 权限）');
+    return false;
+  }
+  const headers = {
+    Authorization: 'Bearer ' + cfg.token,
+    Accept: 'application/vnd.github+json',
+    'Content-Type': 'application/json'
+  };
+  let lcPayload = null;
+  try { lcPayload = JSON.parse(localStorage.getItem(STORE + '.lifecycle.v1') || 'null'); } catch {}
+  const content = JSON.stringify({
+    format: STORE,
+    exportedAt: new Date().toISOString(),
+    state: ds,
+    lifecycle: lcPayload
+  }, null, 2);
+
+  try {
+    const body = JSON.stringify({
+      description: 'AI Recruiting Workbench Cloud Sync (Private)',
+      public: false,
+      files: {'ai-recruiting-workbench-sync.json': {content}}
+    });
+    const url = cfg.gistId
+      ? 'https://api.github.com/gists/' + encodeURIComponent(cfg.gistId)
+      : 'https://api.github.com/gists';
+    const method = cfg.gistId ? 'PATCH' : 'POST';
+    const res = await fetch(url, {method, headers, body});
+    if (!res.ok) throw Error('GitHub API HTTP ' + res.status);
+    const data = await res.json();
+    if (data.id && data.id !== cfg.gistId) {
+      cfg.gistId = data.id;
+      saveCloudConfig(cfg);
+    }
+    lastSavedAt = new Date().toTimeString().slice(0, 5);
+    updateSaveIndicator();
+    if (!silent) notify('已推送到私有 GitHub Gist 云端（ID: ' + cfg.gistId.slice(0, 8) + '...）');
+    return true;
+  } catch (e) {
+    if (!silent) notify('云端推送失败：' + (e.message || '请检查 Token 权限（需勾选 gist）'));
+    return false;
+  }
+}
+
+async function pullFromCloudGist({silent = false} = {}) {
+  const cfg = getCloudConfig();
+  if (!cfg.token) {
+    if (!silent) notify('请先填写 GitHub Token');
+    return false;
+  }
+  const headers = {
+    Authorization: 'Bearer ' + cfg.token,
+    Accept: 'application/vnd.github+json'
+  };
+  try {
+    let gistId = (cfg.gistId || '').trim();
+    if (!gistId) {
+      const listRes = await fetch('https://api.github.com/gists?per_page=30', {headers});
+      if (!listRes.ok) throw Error('GitHub API HTTP ' + listRes.status);
+      const list = await listRes.json();
+      const found = (list || []).find(g => g.files && g.files['ai-recruiting-workbench-sync.json']);
+      if (!found) throw Error('未在你的账号下找到工作台云同步 Gist，请先在原设备点一次「上传到云端」。');
+      gistId = found.id;
+      cfg.gistId = gistId;
+      saveCloudConfig(cfg);
+    }
+    const res = await fetch('https://api.github.com/gists/' + encodeURIComponent(gistId), {headers});
+    if (!res.ok) throw Error('GitHub API HTTP ' + res.status);
+    const data = await res.json();
+    const fileObj = data.files?.['ai-recruiting-workbench-sync.json'] || Object.values(data.files || {})[0];
+    if (!fileObj?.content) throw Error('云端 Gist 内容为空');
+    const decoded = JSON.parse(fileObj.content);
+    const incoming = decoded?.state || decoded;
+    if (!validState(incoming)) throw Error('云端数据格式校验未通过');
+    if (decoded.lifecycle && typeof decoded.lifecycle === 'object') {
+      try {
+        localStorage.setItem(STORE + '.lifecycle.v1', JSON.stringify(decoded.lifecycle));
+        if (typeof restoreLcState === 'function') restoreLcState();
+      } catch {}
+    }
+    await saveChange(d => Object.assign(d, structuredClone(incoming)), '从 GitHub Gist 云端拉取同步', 'restore', 'cloud-gist');
+    lastSavedAt = new Date().toTimeString().slice(0, 5);
+    updateSaveIndicator();
+    if (!silent) notify('已从云端拉取最新招聘数据！');
+    return true;
+  } catch (e) {
+    if (!silent) notify('云端拉取失败：' + (e.message || '请检查网络与 Token'));
+    return false;
   }
 }
 
@@ -323,6 +436,9 @@ async function saveChange(mutator, summary, type, id) {
       storageError = '';
       lastSavedAt = new Date().toTimeString().slice(0, 5);
       await writeLinkedFile({format: STORE, exportedAt: new Date().toISOString(), state: draft});
+      if (type !== 'restore' && getCloudConfig().token && getCloudConfig().autoPush) {
+        void pushToCloudGist({silent: true});
+      }
       closeDialog();
       syncChrome();
       updateSaveIndicator();

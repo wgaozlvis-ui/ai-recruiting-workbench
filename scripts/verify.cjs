@@ -198,6 +198,32 @@ function findBrowserExecutable() {
     await dialogSubmit();
     assert.equal(await pg.locator('#brand-org').innerText(), '自定义测试企业');
 
+    // Verify GitHub Gist Cloud Sync (mocked GitHub API)
+    let mockGistContent = '';
+    await pg.route('https://api.github.com/gists**', async route => {
+      const req = route.request();
+      if (req.method() === 'POST') {
+        const body = JSON.parse(req.postData() || '{}');
+        mockGistContent = body.files['ai-recruiting-workbench-sync.json'].content;
+        await route.fulfill({status: 201, contentType: 'application/json', body: JSON.stringify({id: 'mock-gist-123'})});
+      } else if (req.method() === 'PATCH') {
+        const body = JSON.parse(req.postData() || '{}');
+        mockGistContent = body.files['ai-recruiting-workbench-sync.json'].content;
+        await route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({id: 'mock-gist-123'})});
+      } else if (req.url().includes('/gists/mock-gist-123')) {
+        await route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({id: 'mock-gist-123', files: {'ai-recruiting-workbench-sync.json': {content: mockGistContent}}})});
+      } else {
+        await route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify([{id: 'mock-gist-123', files: {'ai-recruiting-workbench-sync.json': {}}}])});
+      }
+    });
+    await pg.locator('#save-status').click();
+    await fill('token', 'ghp_mock_test_token');
+    await pg.locator('#cloud-sync-form [type="submit"]').click();
+    await pg.waitForFunction(() => !document.querySelector('#dialog').open);
+    assert.match(mockGistContent, /自定义测试企业/);
+    assert.match(await pg.locator('#save-status-text').innerText(), /已云同步/);
+    await pg.unroute('https://api.github.com/gists**');
+
     // Verify standalone offline HTML export (TiddlyWiki-style self-contained snapshot)
     await nav('sources');
     const htmlWait = pg.waitForEvent('download');

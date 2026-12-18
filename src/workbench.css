@@ -143,7 +143,8 @@ nav{display:flex;flex-direction:column;gap:3px}
 }
 .ind-badge:hover{background:#d4ece7}
 .ind-dot{width:6px;height:6px;border-radius:50%;background:var(--accent)}
-.edition{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:12px}
+.edition{display:inline-flex;align-items:center;gap:6px;color:var(--sub);font-size:12px;padding:4px 9px;border-radius:999px;background:var(--line-soft);border:1px solid var(--line)}
+.edition:hover{background:#e2e8f0;color:var(--ink)}
 .edition i,.dot{width:7px;height:7px;border-radius:50%;display:inline-block;background:#10b981}
 
 main{padding:24px clamp(20px,3vw,44px) 48px;max-width:1480px;width:100%;margin:0 auto;min-height:80vh}

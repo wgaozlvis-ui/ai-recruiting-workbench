@@ -153,7 +153,8 @@ nav{display:flex;flex-direction:column;gap:3px}
 }
 .ind-badge:hover{background:#d4ece7}
 .ind-dot{width:6px;height:6px;border-radius:50%;background:var(--accent)}
-.edition{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:12px}
+.edition{display:inline-flex;align-items:center;gap:6px;color:var(--sub);font-size:12px;padding:4px 9px;border-radius:999px;background:var(--line-soft);border:1px solid var(--line)}
+.edition:hover{background:#e2e8f0;color:var(--ink)}
 .edition i,.dot{width:7px;height:7px;border-radius:50%;display:inline-block;background:#10b981}
 
 main{padding:24px clamp(20px,3vw,44px) 48px;max-width:1480px;width:100%;margin:0 auto;min-height:80vh}
@@ -436,7 +437,7 @@ textarea{resize:vertical;line-height:1.6}
      <button class="q-btn primary" data-cmd="action-new" title="记录待办跟进">＋ 记跟进</button>
      <button class="q-btn" data-cmd="install-app" title="安装为电脑桌面端独立 App（支持离线运行）">💻 桌面端</button>
     </div>
-    <span class="edition" id="save-status" title="所有数据仅保存在当前浏览器 localStorage，支持绑定本地文件或打包下载专属版"><i></i><span id="save-status-text">已存本机</span></span>
+    <button class="edition" id="save-status" data-cmd="cloud-sync-open" title="点击配置 GitHub Gist 云端同步，实现跨电脑与桌面端实时同步"><i></i><span id="save-status-text">已存本机</span></button>
    </div>
   </header>
   <main id="view" tabindex="-1"></main>
@@ -525,14 +526,127 @@ if (location.protocol.startsWith('http') && 'serviceWorker' in navigator) {
   navigator.serviceWorker.register('./sw.js').catch(() => {});
 }
 
+const CLOUD_KEY = STORE + '.cloud.v1';
+
+function getCloudConfig() {
+  try {
+    return JSON.parse(localStorage.getItem(CLOUD_KEY) || '{}') || {};
+  } catch {
+    return {};
+  }
+}
+
+function saveCloudConfig(cfg) {
+  try {
+    localStorage.setItem(CLOUD_KEY, JSON.stringify(cfg));
+  } catch {}
+}
+
 function updateSaveIndicator(msg) {
   const el = document.querySelector('#save-status-text');
   if (!el) return;
   if (msg) { el.textContent = msg; return; }
+  const cloud = getCloudConfig();
   if (linkedFileName) {
     el.textContent = '已同步 · ' + linkedFileName + (lastSavedAt ? ' (' + lastSavedAt + ')' : '');
+  } else if (cloud.token && cloud.gistId && cloud.autoPush) {
+    el.textContent = lastSavedAt ? '☁ 已云同步 ' + lastSavedAt : '☁ 云同步已开启';
   } else {
     el.textContent = lastSavedAt ? '已存本机 ' + lastSavedAt : '已自动存本机';
+  }
+}
+
+async function pushToCloudGist({silent = false} = {}) {
+  const cfg = getCloudConfig();
+  if (!cfg.token) {
+    if (!silent) notify('请先配置 GitHub Token（仅需 gist 权限）');
+    return false;
+  }
+  const headers = {
+    Authorization: 'Bearer ' + cfg.token,
+    Accept: 'application/vnd.github+json',
+    'Content-Type': 'application/json'
+  };
+  let lcPayload = null;
+  try { lcPayload = JSON.parse(localStorage.getItem(STORE + '.lifecycle.v1') || 'null'); } catch {}
+  const content = JSON.stringify({
+    format: STORE,
+    exportedAt: new Date().toISOString(),
+    state: ds,
+    lifecycle: lcPayload
+  }, null, 2);
+
+  try {
+    const body = JSON.stringify({
+      description: 'AI Recruiting Workbench Cloud Sync (Private)',
+      public: false,
+      files: {'ai-recruiting-workbench-sync.json': {content}}
+    });
+    const url = cfg.gistId
+      ? 'https://api.github.com/gists/' + encodeURIComponent(cfg.gistId)
+      : 'https://api.github.com/gists';
+    const method = cfg.gistId ? 'PATCH' : 'POST';
+    const res = await fetch(url, {method, headers, body});
+    if (!res.ok) throw Error('GitHub API HTTP ' + res.status);
+    const data = await res.json();
+    if (data.id && data.id !== cfg.gistId) {
+      cfg.gistId = data.id;
+      saveCloudConfig(cfg);
+    }
+    lastSavedAt = new Date().toTimeString().slice(0, 5);
+    updateSaveIndicator();
+    if (!silent) notify('已推送到私有 GitHub Gist 云端（ID: ' + cfg.gistId.slice(0, 8) + '...）');
+    return true;
+  } catch (e) {
+    if (!silent) notify('云端推送失败：' + (e.message || '请检查 Token 权限（需勾选 gist）'));
+    return false;
+  }
+}
+
+async function pullFromCloudGist({silent = false} = {}) {
+  const cfg = getCloudConfig();
+  if (!cfg.token) {
+    if (!silent) notify('请先填写 GitHub Token');
+    return false;
+  }
+  const headers = {
+    Authorization: 'Bearer ' + cfg.token,
+    Accept: 'application/vnd.github+json'
+  };
+  try {
+    let gistId = (cfg.gistId || '').trim();
+    if (!gistId) {
+      const listRes = await fetch('https://api.github.com/gists?per_page=30', {headers});
+      if (!listRes.ok) throw Error('GitHub API HTTP ' + listRes.status);
+      const list = await listRes.json();
+      const found = (list || []).find(g => g.files && g.files['ai-recruiting-workbench-sync.json']);
+      if (!found) throw Error('未在你的账号下找到工作台云同步 Gist，请先在原设备点一次「上传到云端」。');
+      gistId = found.id;
+      cfg.gistId = gistId;
+      saveCloudConfig(cfg);
+    }
+    const res = await fetch('https://api.github.com/gists/' + encodeURIComponent(gistId), {headers});
+    if (!res.ok) throw Error('GitHub API HTTP ' + res.status);
+    const data = await res.json();
+    const fileObj = data.files?.['ai-recruiting-workbench-sync.json'] || Object.values(data.files || {})[0];
+    if (!fileObj?.content) throw Error('云端 Gist 内容为空');
+    const decoded = JSON.parse(fileObj.content);
+    const incoming = decoded?.state || decoded;
+    if (!validState(incoming)) throw Error('云端数据格式校验未通过');
+    if (decoded.lifecycle && typeof decoded.lifecycle === 'object') {
+      try {
+        localStorage.setItem(STORE + '.lifecycle.v1', JSON.stringify(decoded.lifecycle));
+        if (typeof restoreLcState === 'function') restoreLcState();
+      } catch {}
+    }
+    await saveChange(d => Object.assign(d, structuredClone(incoming)), '从 GitHub Gist 云端拉取同步', 'restore', 'cloud-gist');
+    lastSavedAt = new Date().toTimeString().slice(0, 5);
+    updateSaveIndicator();
+    if (!silent) notify('已从云端拉取最新招聘数据！');
+    return true;
+  } catch (e) {
+    if (!silent) notify('云端拉取失败：' + (e.message || '请检查网络与 Token'));
+    return false;
   }
 }
 
@@ -773,6 +887,9 @@ async function saveChange(mutator, summary, type, id) {
       storageError = '';
       lastSavedAt = new Date().toTimeString().slice(0, 5);
       await writeLinkedFile({format: STORE, exportedAt: new Date().toISOString(), state: draft});
+      if (type !== 'restore' && getCloudConfig().token && getCloudConfig().autoPush) {
+        void pushToCloudGist({silent: true});
+      }
       closeDialog();
       syncChrome();
       updateSaveIndicator();
@@ -3355,7 +3472,9 @@ function sourcesView() {
     '<div class="ind-grid">' + industries.map(ind =>
       '<button class="ind-card ' + ((ds.activeIndustry || 'tech-ai') === ind.id ? 'active' : '') + '" data-cmd="workspace-industry" data-id="' + esc(ind.id) + '"><strong>' + esc(ind.name) + '</strong><small>' + esc(ind.tagline) + '</small></button>'
     ).join('') + '</div></section>' +
-    '<section class="panel stack"><div class="split-line"><div><h2>跨电脑同步与专属离线版（强烈推荐）</h2><p class="muted compact">不想数据只留在当前浏览器？你可以<strong>① 绑定本机/网盘 JSON 文件</strong>实现每次修改自动落盘；或<strong>② 打包下载专属 .html</strong>，把你的全部数据封进一个文件随身带走。</p></div>' +
+    '<section class="panel stack"><div class="split-line"><div><h2>☁ 云端跨设备同步（GitHub 私有 Gist · 免费零服务器）</h2><p class="muted compact">填一次 GitHub Token（仅需勾选 <code>gist</code> 权限），即可在公司电脑、家用电脑与桌面 App 间自动同步全部数据（私有加密传输，不经过第三方服务器）。</p></div>' +
+    '<div class="hgap">' + command('cloud-sync-open', '', getCloudConfig().gistId ? '☁ 云同步已配置' : '☁ 配置云端同步', 'btn primary') + command('cloud-push-now', '', '↑ 上传到云端') + command('cloud-pull-now', '', '↓ 从云端拉取') + '</div></div></section>' +
+    '<section class="panel stack"><div class="split-line"><div><h2>跨电脑同步与专属离线版</h2><p class="muted compact">不想用 GitHub？也可以<strong>① 绑定本机/网盘 JSON 文件</strong>实现每次修改自动落盘；或<strong>② 打包下载专属 .html</strong>。</p></div>' +
     '<div class="hgap">' + command('sync-bind-save', '', linkedFileName ? '已绑定：' + linkedFileName : '💾 绑定本地同步文件', 'btn primary') + command('sync-bind-open', '', '📂 从本地文件载入并同步') + command('export-html', '', '⬇ 打包下载专属离线版 (.html)') + '</div></div></section>' +
     '<section class="panel stack"><div class="split-line"><div><h2>工作台备份与重置</h2><p class="muted compact">所有编辑实时保存在当前浏览器 localStorage，刷新不会丢失。更换设备或清理缓存前建议先导出备份。</p></div>' +
     '<div class="hgap">' + command('export', '', '导出 JSON 备份', 'btn') + command('import', '', '恢复 JSON 备份') + command('csv-export', '', '导出候选人 CSV') + command('start-clean-open', '', '✨ 清空示例从零开始') + command('reset-open', '', '重置当前行业示例', 'btn danger') + '</div></div></section>' +
@@ -3463,6 +3582,50 @@ document.addEventListener('click', async ev => {
     case 'sync-bind-save': void bindLocalSyncFile('save'); break;
     case 'sync-bind-open': void bindLocalSyncFile('open'); break;
     case 'export-html': exportStandaloneHtml(); break;
+    case 'cloud-push-now': void pushToCloudGist(); break;
+    case 'cloud-pull-now': void pullFromCloudGist(); break;
+    case 'cloud-sync-open': {
+      const cfg = getCloudConfig();
+      openDialog(
+        '☁ GitHub Gist 免费个人云同步',
+        '<p class="muted compact">通过你自己的 GitHub 私有 Gist 免费保存和跨设备同步所有工作台数据（Token 仅存本机浏览器，不上传至任何第三方服务器）。</p>' +
+        '<p class="compact" style="margin-top:8px">👉 <a href="https://github.com/settings/tokens/new?scopes=gist&description=AI-Recruiting-Workbench" target="_blank" rel="noopener noreferrer">点此一键前往 GitHub 生成仅含 gist 权限的 Token ↗</a></p>' +
+        '<form id="cloud-sync-form" class="blockgap"><div class="form-grid">' +
+        '<label class="field wide"><span>GitHub Personal Access Token（需勾选 gist）*</span><input name="token" type="password" required placeholder="ghp_xxxxxxxxxxxx 或 github_pat_xxxx" value="' + esc(cfg.token || '') + '"></label>' +
+        '<label class="field wide"><span>私有 Gist ID（首次留空将自动新建；换新电脑可留空直接点拉取自动查找）</span><input name="gistId" placeholder="留空自动创建或自动查找" value="' + esc(cfg.gistId || '') + '"></label>' +
+        '<label class="field wide"><span class="hgap" style="font-weight:500;cursor:pointer"><input type="checkbox" name="autoPush"' + (cfg.autoPush !== false ? ' checked' : '') + ' style="width:16px;height:16px;accent-color:var(--accent)">每次修改自动同步到云端（推荐）</span></label>' +
+        '</div><div class="form-actions">' +
+        '<button type="button" class="btn" data-cmd="close">取消</button>' +
+        '<button type="button" class="btn" id="cloud-pull-btn">↓ 从云端拉取</button>' +
+        '<button type="submit" class="btn primary">保存并上传到云端</button>' +
+        '</div></form>'
+      );
+      const form = document.querySelector('#cloud-sync-form');
+      const saveFormCfg = () => {
+        const fd = new FormData(form);
+        const next = {
+          token: String(fd.get('token') || '').trim(),
+          gistId: String(fd.get('gistId') || '').trim(),
+          autoPush: fd.get('autoPush') === 'on'
+        };
+        saveCloudConfig(next);
+        updateSaveIndicator();
+        return next;
+      };
+      document.querySelector('#cloud-pull-btn')?.addEventListener('click', async () => {
+        const next = saveFormCfg();
+        if (!next.token) { notify('请先填写 GitHub Token'); return; }
+        await pullFromCloudGist();
+      });
+      form?.addEventListener('submit', async ev => {
+        ev.preventDefault();
+        const next = saveFormCfg();
+        if (!next.token) return;
+        const ok = await pushToCloudGist();
+        if (ok) closeDialog();
+      });
+      break;
+    }
     case 'install-app': {
       if (deferredInstallPrompt) {
         deferredInstallPrompt.prompt();

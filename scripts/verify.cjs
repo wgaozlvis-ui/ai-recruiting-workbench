@@ -13,7 +13,7 @@ const buildStdout = execFileSync(process.execPath, [path.join(__dirname, 'build.
 const buildMeta = JSON.parse(buildStdout.trim());
 assert.ok(fs.existsSync(outPath), 'Built docs/index.html must exist');
 assert.ok(buildMeta.bytes > 30000, 'Built HTML should contain embedded assets and presets');
-assert.equal(buildMeta.industries, 4, 'Expected 4 industry presets');
+assert.equal(buildMeta.industries, 6, 'Expected 6 industry presets');
 
 function findPlaywright() {
   const candidates = [
@@ -116,13 +116,41 @@ function findBrowserExecutable() {
 
     await b('lc-step', 'offer').click();
     assert.match(await pg.locator('.comp-summary').innerText(), /\+/);
+    // Test Labor Contract Law probation compliance checker (1 year contract + 6 months probation => violation)
+    await pg.locator('[data-lc="offer.contractYears"]').fill('1');
+    await pg.locator('[data-lc="offer.probationMonths"]').fill('6');
+    assert.match(await pg.locator('.audit-box').innerText(), /试用期超限/);
+    await pg.locator('[data-lc="offer.probationMonths"]').fill('2');
+    assert.match(await pg.locator('.audit-box').innerText(), /符合劳动法/);
     await b('lc-add-onboarding-action').click();
 
-    // Verify saved candidate from screening exists in cases
+    // Verify Kanban board + one-click advance + CSV export/import dedup
     await nav('cases');
+    await b('case-mode', 'kanban').click();
+    assert.equal(await pg.locator('.kb-col').count(), 5);
+    await pg.locator('[data-cmd="case-advance"]').first().click();
+    await b('case-mode', 'table').click();
+
+    const csvWait = pg.waitForEvent('download');
+    await b('csv-export').click();
+    const csvPath = await (await csvWait).path();
+    assert.match(fs.readFileSync(csvPath, 'utf8'), /候选人姓名/);
+    const sampleCsv = '\uFEFF候选人姓名,招聘类型,应聘岗位,当前阶段,进展日期,跟进日,下一步,进展记录\n赵凌云CSV,社招,后端开发,一面通过,2026-12-10,2026-12-12,约二面,CSV批量导入测试\n';
+    await pg.locator('#csv-upload').setInputFiles({name: 'batch.csv', mimeType: 'text/csv', buffer: Buffer.from(sampleCsv, 'utf8')});
+    await pg.locator('[data-search]').fill('赵凌云CSV');
+    assert.equal(await pg.locator('#view tbody tr').count(), 1);
+    await pg.locator('[data-search]').fill('');
+
+    // Verify saved candidate from screening exists in cases
     await pg.locator('[data-search]').fill('李知远样本');
     assert.equal(await pg.locator('#view tbody tr').count(), 1);
     await pg.locator('[data-search]').fill('');
+
+    // Verify zero-code workspace customization modal
+    await pg.locator('.side-foot').click();
+    await fill('org', '自定义测试企业');
+    await dialogSubmit();
+    assert.equal(await pg.locator('#brand-org').innerText(), '自定义测试企业');
 
     // Candidate create, reload persistence, edit & audit history
     await b('case-new').click();

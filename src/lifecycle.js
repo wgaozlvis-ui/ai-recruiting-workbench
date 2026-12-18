@@ -52,6 +52,9 @@ const lcState = {
     offerMonthly: 15,
     offerMonths: 14,
     offerBonus: 1,
+    contractYears: 3,
+    probationMonths: 3,
+    probationPct: 100,
     checked: {}
   }
 };
@@ -225,7 +228,7 @@ function lifecycleView() {
       : command('workspace-industry', ind.id, '将整个工作台切换为「' + ind.shortName + '」示例', 'btn primary')
   );
 
-  const selector = '<section class="panel"><div class="panel-head"><h2>第一步：选择行业与岗位类型</h2><span class="meta">4 大行业 · 内置模板可自由编辑并同步到台账</span></div>' +
+  const selector = '<section class="panel"><div class="panel-head"><h2>第一步：选择行业与岗位类型</h2><span class="meta">' + industries.length + ' 大真实主流行业 · 内置模板可自由编辑并同步到台账</span></div>' +
     '<div class="ind-grid">' + industries.map(item =>
       '<button class="ind-card ' + (item.id === ind.id ? 'active' : '') + '" data-cmd="lc-industry" data-id="' + esc(item.id) + '">' +
       '<strong>' + esc(item.name) + '</strong><small>' + esc(item.tagline) + '</small></button>'
@@ -238,7 +241,11 @@ function lifecycleView() {
       '<option value="' + esc(t) + '"' + (t === lcState.track ? ' selected' : '') + '>' + esc(t) + '</option>'
     ).join('') + '</select></label>' +
     command('lc-reload-tpl', '', '重置为该岗位默认模板', 'btn') +
-    '</div></section>';
+    '</div>' +
+    (ind.reality
+      ? '<div class="reality-box"><div><strong>⚠ ' + esc(ind.shortName) + '真实招聘高频痛点</strong>' + esc(ind.reality.painPoints) + '</div><div><strong>✅ HR / HRBP 一线必查锚点</strong>' + esc(ind.reality.mustVerify) + '</div></div>'
+      : '') +
+    '</section>';
 
   const stepper = '<div class="stepper" role="tablist" aria-label="招聘全流程步骤">' + lcSteps.map(([id, num, label]) =>
     '<button class="step-btn ' + (lcState.step === id ? 'active' : '') + '" data-cmd="lc-step" data-id="' + id + '">' +
@@ -316,19 +323,24 @@ function renderJdStep(ind, role) {
 
 function renderSourcingStep(ind, role) {
   const s = role.sourcing;
+  const commKit = seed.presets?.commKit || [];
   const left = '<section class="panel"><div class="panel-head"><h2>③ 渠道布尔搜索与目标画像</h2>' + chip(role.name, 'green') + '</div>' +
     '<h3>布尔搜索表达式（可直接粘入猎聘 / 脉脉 / GitHub）</h3>' +
     '<div class="mono-box blockgap" style="margin-top:8px">' + esc(s.booleanQuery) + '</div>' +
     '<div class="form-actions" style="margin-top:10px">' + command('lc-copy-boolean', '', '复制搜索表达式', 'btn primary') + '</div>' +
     '<h3 class="blockgap">建议对标企业与人才池</h3>' +
     '<p class="muted compact" style="margin-top:6px">' + esc(s.targetCompanies) + '</p>' +
-    '<h3 class="blockgap">配套渠道动作建议</h3>' +
-    '<p class="muted compact" style="margin-top:6px">1. 新岗位上线前 48 小时集中推送 10 份样本简历给用人经理校准口径；<br>2. 首轮沟通把“首月交付任务 + 团队氛围”讲透，比群发模板回复率高 2–3 倍。</p></section>';
-
-  const right = '<aside class="panel"><div class="panel-head"><h2>高回复率破冰话术模板</h2><span class="meta">避免群发感</span></div>' +
+    '<h3 class="blockgap">高回复率破冰话术（本岗位定制）</h3>' +
     (s.outreach || []).map((msg, idx) =>
-      '<div class="q-card"><p class="compact" style="margin-bottom:10px">' + esc(msg) + '</p>' +
-      command('lc-copy-outreach', String(idx), '复制话术 #' + (idx + 1), 'btn') + '</div>'
+      '<div class="q-card" style="margin-top:8px"><p class="compact" style="margin-bottom:10px">' + esc(msg) + '</p>' +
+      command('lc-copy-outreach', String(idx), '复制破冰话术 #' + (idx + 1), 'btn') + '</div>'
+    ).join('') + '</section>';
+
+  const right = '<aside class="panel"><div class="panel-head"><h2>HR 高频棘手沟通急救包</h2><span class="meta">全流程 6 大高频场景</span></div>' +
+    commKit.map(item =>
+      '<div class="q-card"><header><strong>' + esc(item.title) + '</strong>' + chip(item.tag, 'blue') + '</header>' +
+      '<p class="compact" style="margin-bottom:10px">' + esc(item.text) + '</p>' +
+      command('lc-copy-comm', item.id, '一键复制话术', 'btn sm') + '</div>'
     ).join('') +
     '<div class="form-actions">' + command('lc-step', 'screen', '下一步：简历结构化筛选 →', 'btn primary') + '</div></aside>';
 
@@ -426,20 +438,37 @@ function renderNotesStep(ind, role) {
   return '<div class="lc-grid">' + left + right + '</div>';
 }
 
+function checkLaborLaw(years, probMonths, probPct) {
+  const y = Number(years || 0), m = Number(probMonths || 0), pct = Number(probPct || 0);
+  const issues = [];
+  const maxM = y < 0.25 ? 0 : y < 1 ? 1 : y < 3 ? 2 : 6;
+  if (m > maxM) {
+    issues.push({level: 'red', tag: '试用期超限', msg: '合同期 ' + y + ' 年法定试用期上限为 ' + maxM + ' 个月（《劳动合同法》第 19 条），当前填了 ' + m + ' 个月，存在违法约定赔偿风险！'});
+  }
+  if (m > 0 && pct < 80) {
+    issues.push({level: 'red', tag: '试用薪资违法', msg: '试用期工资不得低于转正约定工资的 80%（《劳动合同法》第 20 条），当前为 ' + pct + '%，须立即上调至 ≥ 80%。'});
+  }
+  if (!issues.length) {
+    issues.push({level: 'green', tag: '符合劳动法', msg: '合同期 ' + y + ' 年 + 试用期 ' + m + ' 个月（上限 ' + maxM + ' 月）+ 试用期薪资 ' + pct + '% 符合《劳动合同法》第 19/20 条底线。'});
+  }
+  return issues;
+}
+
 function renderOfferStep() {
   const of = lcState.offer;
   const currTotal = Number(of.currMonthly || 0) * Number(of.currMonths || 12) + Number(of.currBonus || 0);
   const offerTotal = Number(of.offerMonthly || 0) * Number(of.offerMonths || 12) + Number(of.offerBonus || 0);
   const diff = offerTotal - currTotal;
   const lift = currTotal > 0 ? Math.round((diff / currTotal) * 1000) / 10 : 0;
+  const lawChecks = checkLaborLaw(of.contractYears, of.probationMonths, of.probationPct);
   const checklist = [
     '已核实候选人当前真实薪资结构（月薪、年终、补贴、股票）与期望底线',
     '已摸底候选人手头竞品 Offer 数量、决策截止日与核心顾虑点',
     '已核对书面 Offer 中的试用期时长、转正涨薪/免试用期衔接及食宿补贴条款',
-    '已完成关键履历背调或三方协议/离职证明时间节点确认'
+    '已完成关键履历背调、竞业限制排查或三方协议/离职证明时间节点确认'
   ];
 
-  const left = '<section class="panel"><div class="panel-head"><h2>⑦ 谈薪总包测算与防鸽检查</h2>' + chip('单位：千元 K', 'blue') + '</div>' +
+  const left = '<section class="panel"><div class="panel-head"><h2>⑦ 谈薪总包测算与劳动法合规校验</h2>' + chip('单位：千元 K', 'blue') + '</div>' +
     '<div class="form-grid">' +
     '<label class="field wide"><span>候选人姓名</span><input data-lc="offer.candidateName" placeholder="例如：陆知遥" value="' + esc(of.candidateName) + '"></label>' +
     '<label class="field"><span>当前月薪（K）</span><input type="number" step="0.5" min="0" data-lc="offer.currMonthly" value="' + esc(of.currMonthly) + '"></label>' +
@@ -454,6 +483,13 @@ function renderOfferStep() {
     '<div><span class="meta">我方年包估算</span><strong>' + offerTotal.toFixed(1) + ' K</strong></div>' +
     '<div><span class="meta">年包涨幅 / 差额</span><strong>' + (lift >= 0 ? '+' : '') + lift + '% (' + (diff >= 0 ? '+' : '') + diff.toFixed(1) + 'K)</strong></div>' +
     '</div>' +
+    '<h3 class="blockgap">《劳动合同法》Offer 试用期合规速查</h3>' +
+    '<div class="form-grid" style="margin-top:8px;grid-template-columns:repeat(3,1fr)">' +
+    '<label class="field"><span>合同期限（年）</span><input type="number" step="0.5" min="0.25" max="10" data-lc="offer.contractYears" value="' + esc(of.contractYears) + '"></label>' +
+    '<label class="field"><span>约定试用期（月）</span><input type="number" step="1" min="0" max="12" data-lc="offer.probationMonths" value="' + esc(of.probationMonths) + '"></label>' +
+    '<label class="field"><span>试用期薪资比例（%）</span><input type="number" step="5" min="50" max="100" data-lc="offer.probationPct" value="' + esc(of.probationPct) + '"></label>' +
+    '</div>' +
+    '<div class="audit-box" style="margin-top:10px">' + lawChecks.map(c => '<div class="audit-item">' + chip(c.tag, c.level) + '<span>' + esc(c.msg) + '</span></div>').join('') + '</div>' +
     '<h3 class="blockgap">发 Offer 前防鸽与背调清单</h3>' +
     checklist.map((item, i) =>
       '<label class="checklist-item"><input type="checkbox" data-lc-check="offer:' + i + '"' + (of.checked[i] ? ' checked' : '') + '><span>' + esc(item) + '</span></label>'
@@ -630,6 +666,11 @@ function lifecycleEvent(cmd, id) {
     case 'lc-copy-outreach':
       void copyText(role.sourcing.outreach[Number(id)] || '', '破冰话术已复制');
       return true;
+    case 'lc-copy-comm': {
+      const item = (seed.presets?.commKit || []).find(c => c.id === id);
+      if (item) void copyText(item.text, '已复制：' + item.title);
+      return true;
+    }
     case 'lc-copy-screen-prompt': {
       const sc = lcState.screen;
       void copyText('请使用 resume-jd-matcher Skill，按四维评分模型（硬门槛25/贴合度30/项目证据30/风险15）严格评估候选人，拒绝脑补打高分，并输出 4 个针对性面试追问和 100 字邀约话术。\n\n【目标 JD】\n' + lcState.jdDraft + '\n\n【候选人简历】\n' + (sc.resumeText || '（请粘贴候选人简历）'), 'AI 初筛 Prompt 已复制');

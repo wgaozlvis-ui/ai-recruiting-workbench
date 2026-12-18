@@ -12,7 +12,7 @@
  <aside class="side">
   <div class="brand"><i class="brand-mark" aria-hidden="true"><b></b><b></b><b></b></i><div><span id="brand-org"></span><small id="brand-product"></small></div></div>
   <nav id="nav" aria-label="工作台导航"></nav>
-  <footer class="side-foot"><span class="avatar" id="owner-avatar"></span><span><strong id="owner-name"></strong><small id="owner-role"></small></span></footer>
+  <button class="side-foot" data-cmd="workspace-settings" title="自定义公司名称、负责人与招聘周期"><span class="avatar" id="owner-avatar"></span><span class="foot-meta"><strong id="owner-name"></strong><small id="owner-role"></small></span><span class="foot-gear" aria-hidden="true">⚙</span></button>
  </aside>
  <div class="workspace">
   <div class="top">
@@ -27,6 +27,7 @@
 </div>
 <dialog id="dialog"><div id="dialog-body"></div></dialog>
 <input type="file" id="upload" accept=".json,application/json" hidden>
+<input type="file" id="csv-upload" accept=".csv,text/csv" hidden>
 <div id="toast" role="status" aria-live="polite"></div>
 <script type="application/json" id="seed">__DATA__</script>
 <script>/*__JS__*/</script>

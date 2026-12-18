@@ -67,7 +67,13 @@ function findBrowserExecutable() {
     await pg.locator('[data-lc="screen.riskScore"]').evaluate(el => { el.value = '13'; el.dispatchEvent(new Event('input', {bubbles: true})); });
     await pg.screenshot({path: path.join(assetsDir, 'preview-lifecycle-screen.png')});
 
-    // 4. Weekly Report & Reconciliation
+    // 4. Candidate Kanban Board with SLA Alerts
+    await pg.locator('#nav [data-id="cases"]').click();
+    await pg.locator('[data-cmd="case-mode"][data-id="kanban"]').click();
+    await pg.locator('.kanban').waitFor();
+    await pg.screenshot({path: path.join(assetsDir, 'preview-kanban.png')});
+
+    // 5. Weekly Report & Reconciliation
     await pg.locator('#nav [data-id="report"]').click();
     await pg.locator('#report-preview').waitFor();
     await pg.screenshot({path: path.join(assetsDir, 'preview-report.png')});
@@ -78,6 +84,7 @@ function findBrowserExecutable() {
         'docs/assets/preview-home.png',
         'docs/assets/preview-lifecycle-jd.png',
         'docs/assets/preview-lifecycle-screen.png',
+        'docs/assets/preview-kanban.png',
         'docs/assets/preview-report.png'
       ]
     }));

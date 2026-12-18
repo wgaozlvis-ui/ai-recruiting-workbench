@@ -25,7 +25,22 @@ function activePack(state = ds) {
 }
 
 function currentWorkspace(state = ds) {
-  return activePack(state).workspace || {};
+  const base = activePack(state).workspace || {};
+  const custom = state?.customWorkspace || {};
+  const period = {...(base.period || {})};
+  if (custom.periodStart) period.start = custom.periodStart;
+  if (custom.periodEnd) period.end = custom.periodEnd;
+  if (custom.periodStart && custom.periodEnd) {
+    period.label = custom.periodStart.slice(5).replace('-', '.') + ' — ' + custom.periodEnd.slice(5).replace('-', '.');
+  }
+  return {
+    ...base,
+    ...(custom.org ? {org: custom.org} : {}),
+    ...(custom.ownerName ? {ownerName: custom.ownerName, ownerAvatar: custom.ownerName.slice(0, 1)} : {}),
+    ...(custom.ownerRole ? {ownerRole: custom.ownerRole} : {}),
+    ...(custom.subtitle ? {subtitle: custom.subtitle} : {}),
+    period
+  };
 }
 
 const emptyState = (industryId = 'tech-ai') => {
@@ -33,6 +48,7 @@ const emptyState = (industryId = 'tech-ai') => {
   return {
     version: 1,
     activeIndustry: industryId,
+    customWorkspace: {},
     revision: 'initial',
     roles: structuredClone(pack.roles),
     cases: structuredClone(pack.cases),
@@ -72,12 +88,21 @@ function day() {
   }).format(new Date());
 }
 
+function daysBetween(isoA, isoB) {
+  if (!isoA || !isoB) return 0;
+  const a = Date.parse(isoA + 'T00:00:00Z');
+  const b = Date.parse(isoB + 'T00:00:00Z');
+  if (Number.isNaN(a) || Number.isNaN(b)) return 0;
+  return Math.round((b - a) / 86400000);
+}
+
 function plain(v) {
   return !!v && typeof v === 'object' && !Array.isArray(v);
 }
 
 function validState(v) {
   if (!plain(v) || v.version !== 1 || typeof v.revision !== 'string' || !plain(v.checks) || !Array.isArray(v.history)) return false;
+  if (v.customWorkspace != null && !plain(v.customWorkspace)) return false;
   const pack = packOf(v.activeIndustry || 'tech-ai');
   const sourceIDs = new Set((pack.sources || []).map(s => s.id));
   for (const [key, name] of [['roles', 'title'], ['cases', 'name'], ['actions', 'title']]) {
@@ -157,7 +182,7 @@ async function saveChange(mutator, summary, type, id) {
   async function commit() {
     try {
       const raw = localStorage.getItem(STORE);
-      if (storageError && type !== 'restore' && type !== 'reset' && type !== 'switch-industry') {
+      if (storageError && !['restore', 'reset', 'switch-industry'].includes(type)) {
         notify(storageError);
         return false;
       }
@@ -166,7 +191,7 @@ async function saveChange(mutator, summary, type, id) {
         latest = JSON.parse(raw);
         if (!validState(latest)) throw Error('无法读取当前版本，请先恢复备份或重置。');
       }
-      if (latest.revision !== expected && type !== 'reset' && type !== 'switch-industry') {
+      if (latest.revision !== expected && !['reset', 'switch-industry'].includes(type)) {
         ds = latest;
         closeDialog();
         render();
@@ -178,7 +203,7 @@ async function saveChange(mutator, summary, type, id) {
       mutator(draft);
       const after = rowState(draft, type, id);
       const at = new Date().toISOString();
-      if (type !== 'reset' && type !== 'switch-industry') {
+      if (!['reset', 'switch-industry'].includes(type)) {
         draft.history.push({date: day(), at, type, id, summary, before, after: after ? structuredClone(after) : null});
       }
       draft.revision = crypto.randomUUID();
@@ -258,6 +283,125 @@ function exportBackup() {
   notify('已导出工作台备份');
 }
 
+// RFC-4180 CSV parser + Excel-safe exporter
+function csvCell(v) {
+  const s = String(v ?? '');
+  return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+
+function parseCsv(text) {
+  const clean = text.replace(/^\uFEFF/, '');
+  const rows = [];
+  let row = [], cell = '', inQuotes = false;
+  for (let i = 0; i < clean.length; i++) {
+    const ch = clean[i];
+    if (inQuotes) {
+      if (ch === '"' && clean[i + 1] === '"') { cell += '"'; i++; }
+      else if (ch === '"') inQuotes = false;
+      else cell += ch;
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ',') {
+      row.push(cell.trim()); cell = '';
+    } else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && clean[i + 1] === '\n') i++;
+      row.push(cell.trim());
+      if (row.some(x => x !== '')) rows.push(row);
+      row = []; cell = '';
+    } else {
+      cell += ch;
+    }
+  }
+  row.push(cell.trim());
+  if (row.some(x => x !== '')) rows.push(row);
+  return rows;
+}
+
+function exportCasesCsv() {
+  const ws = currentWorkspace();
+  const header = ['候选人姓名', '招聘类型', '应聘岗位', '当前阶段', '进展日期', '跟进日', '下一步', '进展记录'];
+  const lines = [header, ...ds.cases.map(c => [c.name, c.track, c.role, c.stage, c.asOf, c.due, c.next, c.notes])]
+    .map(r => r.map(csvCell).join(',')).join('\r\n');
+  downloadFile((ws.org || '招聘') + '_候选人台账_' + day() + '.csv', '\uFEFF' + lines, 'text/csv;charset=utf-8');
+  notify('已导出 Excel 兼容 CSV 台账（' + ds.cases.length + ' 人）');
+}
+
+function downloadCsvTemplate() {
+  const sample = [
+    ['候选人姓名', '招聘类型', '应聘岗位', '当前阶段', '进展日期', '跟进日', '下一步', '进展记录'],
+    ['张明远', '社招', '后端开发工程师', '一面通过', day(), reportShift(day(), 2), '协调业务总监安排复试', '5年Java高并发经验，一面算法与数据库扎实'],
+    ['林小语', '校招', '产品经理', '待筛选', day(), reportShift(day(), 1), '电话初筛核实实习产出', '2027届应届生，有2段SaaS产品实习']
+  ].map(r => r.map(csvCell).join(',')).join('\r\n');
+  downloadFile('候选人批量导入模板.csv', '\uFEFF' + sample, 'text/csv;charset=utf-8');
+  notify('已下载 CSV 导入模板');
+}
+
+document.querySelector('#csv-upload').addEventListener('change', async e => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  try {
+    const rows = parseCsv(await file.text());
+    if (rows.length < 2) throw Error('CSV 至少需要包含表头与一行数据。');
+    const hdr = rows[0].map(h => h.toLocaleLowerCase());
+    const col = (...names) => hdr.findIndex(h => names.some(n => h.includes(n)));
+    const idx = {
+      name: col('姓名', '候选人', 'name'),
+      track: col('类型', '渠道', 'track'),
+      role: col('岗位', '职位', 'role'),
+      stage: col('阶段', '状态', 'stage'),
+      asOf: col('进展日期', '确认日期', '日期', 'asof'),
+      due: col('跟进日', '下次', 'due'),
+      next: col('下一步', '动作', 'next'),
+      notes: col('备注', '记录', '评语', 'notes')
+    };
+    if (idx.name < 0 || idx.role < 0) throw Error('表头须包含「候选人姓名」和「应聘岗位」两列。');
+    const norm = s => String(s ?? '').normalize('NFKC').toLocaleLowerCase().replace(/\s+/g, '');
+    let added = 0, updated = 0, skipped = 0;
+    const ok = await saveChange(draft => {
+      for (const r of rows.slice(1)) {
+        const name = (r[idx.name] || '').trim();
+        const role = (r[idx.role] || '').trim();
+        if (!name || !role) { skipped++; continue; }
+        const trackRaw = idx.track >= 0 ? (r[idx.track] || '').trim() : '';
+        const track = /校/.test(trackRaw) ? '校招' : '社招';
+        const stage = (idx.stage >= 0 ? (r[idx.stage] || '').trim() : '') || '待筛选';
+        const asOf = /^\d{4}-\d{2}-\d{2}$/.test(r[idx.asOf] || '') ? r[idx.asOf] : day();
+        const due = /^\d{4}-\d{2}-\d{2}$/.test(r[idx.due] || '') ? r[idx.due] : '';
+        const next = idx.next >= 0 ? (r[idx.next] || '').trim() : '';
+        const notes = idx.notes >= 0 ? (r[idx.notes] || '').trim() : '';
+        const existing = draft.cases.find(c => norm(c.name) === norm(name) && norm(c.role) === norm(role));
+        if (existing) {
+          if (asOf >= (existing.asOf || '')) {
+            existing.stage = stage;
+            existing.asOf = asOf;
+            if (due) existing.due = due;
+            if (next) existing.next = next;
+            if (notes) existing.notes = [existing.notes, notes].filter(Boolean).join('\n');
+            existing.localUpdatedAt = new Date().toISOString();
+            existing.localEvidence = 'CSV 批量导入去重更新（' + file.name + '）';
+            updated++;
+          } else {
+            skipped++;
+          }
+        } else {
+          draft.cases.push({
+            id: 'case-' + crypto.randomUUID(),
+            name, track, role, stage, asOf, due, next, notes,
+            sources: [],
+            localUpdatedAt: new Date().toISOString(),
+            localEvidence: 'CSV 批量导入新增（' + file.name + '）'
+          });
+          added++;
+        }
+      }
+    }, 'CSV 批量导入候选人（新增 ' + added + ' / 去重更新 ' + updated + '）', 'import', 'csv');
+    if (ok) notify('导入完成：新增 ' + added + ' 人，去重更新 ' + updated + ' 人' + (skipped ? '，跳过 ' + skipped + ' 行' : ''));
+  } catch (err) {
+    notify('CSV 导入失败：' + (err.message || '请检查文件格式（建议先下载模板）'));
+  }
+});
+
 let pendingBackup = null;
 document.querySelector('#upload').addEventListener('change', async e => {
   const file = e.target.files[0];
@@ -278,6 +422,40 @@ document.querySelector('#upload').addEventListener('change', async e => {
   }
 });
 
+function openWorkspaceSettings() {
+  const ws = currentWorkspace();
+  openDialog(
+    '自定义工作台设置（免代码）',
+    '<p class="muted compact">修改后立即生效并保存在当前浏览器，适用于任何真实团队直接拿单文件 HTML 上手办公。</p>' +
+    '<form id="ws-settings-form" class="blockgap"><div class="form-grid">' +
+    '<label class="field"><span>公司 / 团队名称</span><input name="org" required maxlength="30" value="' + esc(ws.org || '') + '"></label>' +
+    '<label class="field"><span>你的姓名 / 昵称</span><input name="ownerName" required maxlength="20" value="' + esc(ws.ownerName || '') + '"></label>' +
+    '<label class="field"><span>角色头衔</span><input name="ownerRole" maxlength="24" value="' + esc(ws.ownerRole || '招聘 BP') + '"></label>' +
+    '<label class="field"><span>工作台副标题</span><input name="subtitle" maxlength="60" value="' + esc(ws.subtitle || '') + '"></label>' +
+    '<label class="field"><span>招聘周期开始日</span><input name="periodStart" type="date" required value="' + esc(ws.period?.start || '2026-11-01') + '"></label>' +
+    '<label class="field"><span>招聘周期结束日</span><input name="periodEnd" type="date" required value="' + esc(ws.period?.end || '2026-12-31') + '"></label>' +
+    '</div><div class="form-actions"><button type="button" class="btn" data-cmd="close">取消</button><button type="submit" class="btn primary">保存工作台设置</button></div></form>'
+  );
+  const form = document.querySelector('#ws-settings-form');
+  form.addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const fd = new FormData(form);
+    const start = String(fd.get('periodStart') || '');
+    const end = String(fd.get('periodEnd') || '');
+    if (start && end && start > end) { notify('周期开始日不能晚于结束日'); return; }
+    const next = {
+      org: String(fd.get('org') || '').trim(),
+      ownerName: String(fd.get('ownerName') || '').trim(),
+      ownerRole: String(fd.get('ownerRole') || '').trim(),
+      subtitle: String(fd.get('subtitle') || '').trim(),
+      periodStart: start,
+      periodEnd: end
+    };
+    reportWeek = '';
+    await saveChange(draft => { draft.customWorkspace = next; }, '更新工作台品牌与招聘周期设置', 'settings', 'workspace');
+  });
+}
+
 const navPages = [
   ['home', '工作总览', '◫'],
   ['lifecycle', '全流程招聘', '✦'],
@@ -292,7 +470,7 @@ const navPages = [
 let page = 'home';
 const filters = {
   roles: {tab: '全部', q: ''},
-  cases: {tab: '全部', q: '', stage: '全部阶段'},
+  cases: {tab: '全部', q: '', stage: '全部阶段', mode: 'table'},
   actions: {tab: '待办', q: ''},
   business: {tab: '全部', q: ''},
   sources: {q: ''}
@@ -310,48 +488,16 @@ function goals() {
     });
 }
 
-function goalLabel(role) {
-  return role.shortLabel || role.title;
-}
-
-function command(cmd, id, label, cls = 'btn') {
-  return '<button class="' + cls + '" data-cmd="' + esc(cmd) + '" data-id="' + esc(id) + '">' + esc(label) + '</button>';
-}
-
-function chip(text, color = '') {
-  return '<span class="chip ' + color + '">' + esc(text || '待核实') + '</span>';
-}
-
-function head(title, sub, button = '') {
-  return '<header class="page-head"><div><h1>' + esc(title) + '</h1><p>' + esc(sub) + '</p></div><div class="hgap">' + button + '</div></header>';
-}
-
-function pane(title, extra, body) {
-  return '<section class="panel"><div class="panel-head"><h2>' + esc(title) + '</h2>' + extra + '</div>' + body + '</section>';
-}
-
-function isDone(action) {
-  return ['已完成', '已闭环', '完成', '已核销'].includes(action.status);
-}
-
-function emptyRow(n, msg) {
-  return '<tr><td class="empty" colspan="' + n + '">' + esc(msg) + '</td></tr>';
-}
-
-function table(headers, rows) {
-  return '<div class="table-wrap"><table><thead><tr>' + headers.map(s => '<th>' + esc(s) + '</th>').join('') + '</tr></thead><tbody>' + rows + '</tbody></table></div>';
-}
-
-function tabs(items, value) {
-  return '<div class="tabs">' + items.map(t =>
-    '<button class="tab ' + (value === t ? 'selected' : '') + '" aria-pressed="' + (value === t) + '" data-cmd="tab" data-id="' + esc(t) + '">' + esc(t) + '</button>'
-  ).join('') + '</div>';
-}
-
-function searchBox(ph, q) {
-  return '<label class="search"><input data-search aria-label="' + esc(ph) + '" placeholder="' + esc(ph) + '" type="search" value="' + esc(q) + '"></label>';
-}
-
+function goalLabel(role) { return role.shortLabel || role.title; }
+function command(cmd, id, label, cls = 'btn') { return '<button class="' + cls + '" data-cmd="' + esc(cmd) + '" data-id="' + esc(id) + '">' + esc(label) + '</button>'; }
+function chip(text, color = '') { return '<span class="chip ' + color + '">' + esc(text || '待核实') + '</span>'; }
+function head(title, sub, button = '') { return '<header class="page-head"><div><h1>' + esc(title) + '</h1><p>' + esc(sub) + '</p></div><div class="hgap">' + button + '</div></header>'; }
+function pane(title, extra, body) { return '<section class="panel"><div class="panel-head"><h2>' + esc(title) + '</h2>' + extra + '</div>' + body + '</section>'; }
+function isDone(action) { return ['已完成', '已闭环', '完成', '已核销'].includes(action.status); }
+function emptyRow(n, msg) { return '<tr><td class="empty" colspan="' + n + '">' + esc(msg) + '</td></tr>'; }
+function table(headers, rows) { return '<div class="table-wrap"><table><thead><tr>' + headers.map(s => '<th>' + esc(s) + '</th>').join('') + '</tr></thead><tbody>' + rows + '</tbody></table></div>'; }
+function tabs(items, value) { return '<div class="tabs">' + items.map(t => '<button class="tab ' + (value === t ? 'selected' : '') + '" aria-pressed="' + (value === t) + '" data-cmd="tab" data-id="' + esc(t) + '">' + esc(t) + '</button>').join('') + '</div>'; }
+function searchBox(ph, q) { return '<label class="search"><input data-search aria-label="' + esc(ph) + '" placeholder="' + esc(ph) + '" type="search" value="' + esc(q) + '"></label>'; }
 function searchable(query, ...parts) {
   const s = parts.filter(Boolean).join(' ').toLocaleLowerCase();
   return query.trim().toLocaleLowerCase().split(/\s+/).every(p => s.includes(p));
@@ -378,6 +524,25 @@ function openCase(c) {
   return !/未通过|淘汰|已退出|已入职|已关闭|已放弃|放弃入职/.test(c.stage || '');
 }
 
+function caseSlaFlag(c) {
+  if (!openCase(c)) return null;
+  const now = day();
+  const age = daysBetween(c.asOf, now);
+  if (/待反馈/.test(c.stage || '') && age >= 2) return {level: 'red', label: '反馈超48h'};
+  if (/终面通过|录用审批中|Offer 已发/.test(c.stage || '')) return {level: 'red', label: '高危防鸽'};
+  if (c.due && c.due < now) return {level: 'gold', label: '跟进逾期'};
+  return null;
+}
+
+function slaSummary() {
+  const now = day();
+  const pendingFb = ds.cases.filter(c => openCase(c) && /待反馈/.test(c.stage || '') && daysBetween(c.asOf, now) >= 2);
+  const offerRisk = ds.cases.filter(c => openCase(c) && /终面通过|录用审批中|Offer 已发/.test(c.stage || ''));
+  const overdue = ds.cases.filter(c => openCase(c) && c.due && c.due < now).length +
+    ds.actions.filter(a => !isDone(a) && a.due && a.due < now).length;
+  return {pendingFb, offerRisk, overdue};
+}
+
 function dueCases() {
   return ds.cases.filter(c => c.due && openCase(c)).sort((a, b) => a.due.localeCompare(b.due));
 }
@@ -401,18 +566,25 @@ function funnelSnapshot() {
   const offered = count(/录用审批|Offer|已入职/);
   const hired = count(/已入职|Offer 已签回/);
   const pct = (a, b) => b ? Math.round((a / b) * 100) + '%' : '—';
-  return [
-    {label: '在库候选人', num: total, sub: '全流程样本'},
-    {label: '进入面试', num: interviewing, sub: '占比 ' + pct(interviewing, total)},
-    {label: '推进至复/终面', num: advanced, sub: '面推比 ' + pct(advanced, interviewing)},
-    {label: '审批 / Offer', num: offered, sub: '转化 ' + pct(offered, advanced)},
-    {label: '签回 / 已入职', num: hired, sub: '闭环 ' + pct(hired, offered)}
-  ];
+  let tip = '流程健康：继续保持 24h 内面试反馈与高潜候选人跟进节奏。';
+  if (offered > 0 && hired / offered < 0.5) tip = '瓶颈预警：审批/Offer → 签回转化偏低，建议立即加速审批流并用「谈薪与防鸽」话术保温。';
+  else if (advanced > 0 && offered / advanced < 0.35) tip = '瓶颈预警：复试/终面 → Offer 转化偏低，建议与用人经理做 20 分钟简历与面试标准校准。';
+  else if (total < 5) tip = '漏斗提示：当前在库候选人偏少，建议用「全流程招聘 → 渠道寻访」拓宽布尔搜索池。';
+  return {
+    tip,
+    steps: [
+      {label: '在库候选人', num: total, sub: '全流程样本'},
+      {label: '进入面试', num: interviewing, sub: '占比 ' + pct(interviewing, total)},
+      {label: '推进至复/终面', num: advanced, sub: '面推比 ' + pct(advanced, interviewing)},
+      {label: '审批 / Offer', num: offered, sub: '转化 ' + pct(offered, advanced)},
+      {label: '签回 / 已入职', num: hired, sub: '闭环 ' + pct(hired, offered)}
+    ]
+  };
 }
 
 function homeView() {
   const pack = activePack();
-  const ws = pack.workspace || {};
+  const ws = currentWorkspace();
   const g = goals();
   const total = g.reduce((s, r) => s + r.target, 0);
   const staff = g.map(r => ds.checks[r.key]?.hired);
@@ -421,6 +593,8 @@ function homeView() {
   const waiting = actionOrder(ds.actions.filter(a => !isDone(a)));
   const queue = followUpQueue(waiting);
   const periodLabel = ws.period?.label || '当前周期';
+  const sla = slaSummary();
+  const fn = funnelSnapshot();
 
   const hero = '<section class="hero" aria-label="周期入职目标"><div class="hero-left">' +
     '<div class="hero-top">' + esc(ws.period?.title || '周期入职目标') + ' <span class="period">' + esc(periodLabel) + '</span></div>' +
@@ -430,9 +604,15 @@ function homeView() {
     '<div class="segments" aria-hidden="true">' + g.map((r, i) => ('<i class="palette' + (i % 5) + '"></i>').repeat(r.target)).join('') + '</div>' +
     '<div class="legend">' + g.map((r, i) => '<button data-cmd="role-detail" data-id="' + esc(r.id) + '"><i class="swatch palette' + (i % 5) + '"></i>' + esc(goalLabel(r)) + ' ' + r.target + ' 人</button>').join('') + '</div></div></section>';
 
-  const funnel = '<section class="panel stack"><div class="panel-head"><h2>实时招聘漏斗</h2>' + command('nav', 'lifecycle', '打开全流程招聘引擎 →', 'link-btn') + '</div><div class="funnel-bar">' +
-    funnelSnapshot().map(s => '<div class="funnel-step"><small>' + esc(s.label) + '</small><strong>' + s.num + '</strong><span>' + esc(s.sub) + '</span></div>').join('') +
-    '</div></section>';
+  const slaStrip = '<section class="sla-strip" aria-label="今日招聘 SLA 风险预警">' +
+    '<button class="sla-card ' + (sla.offerRisk.length ? 'crit' : '') + '" data-cmd="nav" data-id="cases"><div><strong>' + sla.offerRisk.length + ' 人</strong><small>终面通过 / 审批 / 待签 Offer（高危防鸽）</small></div>' + chip(sla.offerRisk.length ? '优先盯紧' : '平稳', sla.offerRisk.length ? 'red' : 'green') + '</button>' +
+    '<button class="sla-card ' + (sla.pendingFb.length ? 'crit' : '') + '" data-cmd="nav" data-id="cases"><div><strong>' + sla.pendingFb.length + ' 人</strong><small>面试反馈滞留超过 48 小时</small></div>' + chip(sla.pendingFb.length ? '立即催收' : '达标', sla.pendingFb.length ? 'red' : 'green') + '</button>' +
+    '<button class="sla-card ' + (sla.overdue ? 'warn' : '') + '" data-cmd="nav" data-id="actions"><div><strong>' + sla.overdue + ' 项</strong><small>已过计划跟进日的候选人或事项</small></div>' + chip(sla.overdue ? '待清理' : '清零', sla.overdue ? 'gold' : 'green') + '</button>' +
+    '</section>';
+
+  const funnel = '<section class="panel stack"><div class="panel-head"><h2>实时招聘漏斗与瓶颈诊断</h2>' + command('nav', 'lifecycle', '打开全流程招聘引擎 →', 'link-btn') + '</div><div class="funnel-bar">' +
+    fn.steps.map(s => '<div class="funnel-step"><small>' + esc(s.label) + '</small><strong>' + s.num + '</strong><span>' + esc(s.sub) + '</span></div>').join('') +
+    '</div><p class="info-line" style="margin:12px 0 0">' + esc(fn.tip) + '</p></section>';
 
   const highlights = Array.isArray(ws.highlights) ? ws.highlights : [];
   const changes = highlights.map(item =>
@@ -445,7 +625,7 @@ function homeView() {
 
   const subTitle = (ws.subtitle || '产研招聘跟进与交付记录') + '　/　资料核至 ' + esc(pack.asOf);
   return head(ws.productName || '招聘 BP 工作台', subTitle, command('nav', 'lifecycle', '✦ 全流程招聘', 'btn') + command('action-new', '', '＋ 记跟进', 'btn primary')) +
-    hero + funnel +
+    hero + slaStrip + funnel +
     '<div class="overview-grid">' +
       pane('优先跟进', command('nav', 'actions', '全部 ' + queue.length + ' 件', 'link-btn'), queue.slice(0, 4).map(followUpItem).join('') || '<p class="empty">当前事项均已完成</p>') +
       pane('最近业务变化', command('nav', 'roles', '查看岗位', 'link-btn'), changes) +

@@ -19,6 +19,36 @@ function rolesView() {
     '</div>' + table(['岗位与范围', '需求状态', '推进顺序', '负责人', '人数口径', '记录日期'], rows || emptyRow(6, '没有匹配的岗位')) + '</section>';
 }
 
+const kanbanLanes = [
+  {id: 'screen', title: '① 筛选与邀约', match: s => /^(待筛选|邀约中|暂缓)$/.test(s), nextStage: '待一面', nextLabel: '推一面 →'},
+  {id: 'first', title: '② 初试推进', match: s => /^(待一面|一面待反馈|一面通过)$/.test(s), nextStage: '复试已排期', nextLabel: '推复试 →'},
+  {id: 'final', title: '③ 复试与终面', match: s => /^(复试已排期|复试待反馈|二面通过|待终面|终面待反馈|终面通过)$/.test(s), nextStage: '录用审批中', nextLabel: '推审批 →'},
+  {id: 'offer', title: '④ 审批与 Offer', match: s => /^(录用审批中|Offer 已发|Offer 已签回)$/.test(s), nextStage: '已入职', nextLabel: '标入职 ✓'},
+  {id: 'closed', title: '⑤ 已入职 / 结束', match: s => /^(已入职|终面未通过|已淘汰|已退出)$/.test(s), nextStage: '', nextLabel: ''}
+];
+
+function laneOf(stage) {
+  return kanbanLanes.find(l => l.match(stage || '')) || kanbanLanes[0];
+}
+
+function casesKanban(records) {
+  return '<div class="kanban">' + kanbanLanes.map(lane => {
+    const items = records.filter(c => laneOf(c.stage).id === lane.id);
+    const cards = items.map(c => {
+      const sla = caseSlaFlag(c);
+      const adv = lane.nextStage ? command('case-advance', c.id + '|' + lane.nextStage, lane.nextLabel, 'btn sm') : '';
+      return '<article class="kb-card"><div class="kb-top">' +
+        '<div>' + command('case-detail', c.id, c.name, 'table-link') + '<div class="meta">' + esc(c.role) + ' · ' + esc(c.track) + '</div></div>' +
+        (sla ? chip(sla.label, sla.level) : '') + '</div>' +
+        '<div>' + chip(c.stage, /未通过|淘汰|关闭|放弃/.test(c.stage) ? '' : /待|排期/.test(c.stage) ? 'gold' : 'green') + '</div>' +
+        (c.next ? '<div class="kb-next">' + esc(c.next) + '</div>' : '') +
+        '<div class="kb-foot"><span class="meta">' + esc(c.due ? '跟进 ' + c.due : '核于 ' + (c.asOf || '—')) + '</span>' + adv + '</div></article>';
+    }).join('');
+    return '<div class="kb-col"><div class="kb-head"><span>' + esc(lane.title) + '</span><span class="count">' + items.length + '</span></div>' +
+      (cards || '<p class="empty" style="padding:18px 6px;font-size:12px">暂无候选人</p>') + '</div>';
+  }).join('') + '</div>';
+}
+
 function casesView() {
   const f = filters.cases;
   const stages = [...new Set(ds.cases.map(r => r.stage).filter(Boolean))].sort();
@@ -27,21 +57,39 @@ function casesView() {
     (f.stage === '全部阶段' || r.stage === f.stage) &&
     searchable(f.q, r.name, r.role, r.stage, r.next, r.notes)
   ).sort((a, b) => Number(openCase(b)) - Number(openCase(a)) || (a.due || '9999').localeCompare(b.due || '9999') || (b.asOf || '').localeCompare(a.asOf || ''));
-  const rows = records.map(r =>
-    '<tr><td>' + command('case-detail', r.id, r.name, 'table-link') + '</td>' +
-    '<td>' + esc(r.role) + '<div class="meta">' + esc(r.track) + '</div></td>' +
-    '<td>' + chip(r.stage, /未通过|淘汰|关闭|放弃/.test(r.stage) ? '' : /待|排期/.test(r.stage) ? 'gold' : 'green') + '</td>' +
-    '<td>' + esc(r.next || '待补') + '</td>' +
-    '<td>' + esc(r.due || '—') + '</td>' +
-    '<td>' + esc(r.asOf || '待核') + '</td></tr>'
-  ).join('');
-  return head('候选人跟进', '追踪每位候选人的最近阶段、下一步动作与完整变更记录。', command('case-new', '', '＋ 新增候选人', 'btn primary')) +
+
+  const modeTabs = '<div class="tabs">' +
+    '<button class="tab ' + (f.mode === 'table' ? 'selected' : '') + '" data-cmd="case-mode" data-id="table">表格视图</button>' +
+    '<button class="tab ' + (f.mode === 'kanban' ? 'selected' : '') + '" data-cmd="case-mode" data-id="kanban">看板视图（Kanban）</button>' +
+    '</div>';
+
+  const body = f.mode === 'kanban'
+    ? casesKanban(records)
+    : table(['候选人', '应聘岗位', '最近阶段与预警', '下一步', '跟进日', '进展日期'], records.map(r => {
+      const sla = caseSlaFlag(r);
+      return '<tr><td>' + command('case-detail', r.id, r.name, 'table-link') + '</td>' +
+        '<td>' + esc(r.role) + '<div class="meta">' + esc(r.track) + '</div></td>' +
+        '<td><div class="hgap">' + chip(r.stage, /未通过|淘汰|关闭|放弃/.test(r.stage) ? '' : /待|排期/.test(r.stage) ? 'gold' : 'green') + (sla ? chip(sla.label, sla.level) : '') + '</div></td>' +
+        '<td>' + esc(r.next || '待补') + '</td>' +
+        '<td>' + esc(r.due || '—') + '</td>' +
+        '<td>' + esc(r.asOf || '待核') + '</td></tr>';
+    }).join('') || emptyRow(6, '没有匹配的候选人'));
+
+  return head(
+    '候选人跟进',
+    '支持表格/看板双视图、SLA 超时红灯预警、CSV 批量导入去重与 Excel 一键导出。',
+    command('csv-template', '', 'CSV 模板') +
+    command('csv-import', '', '批量导入 CSV') +
+    command('csv-export', '', '导出 Excel(CSV)') +
+    command('case-new', '', '＋ 新增候选人', 'btn primary')
+  ) +
     '<section class="panel"><div class="toolbar">' +
+    modeTabs +
     tabs(['全部', '校招', '社招'], f.tab) +
     '<select id="stage-filter" aria-label="筛选阶段">' + ['全部阶段', ...stages].map(v => '<option ' + (f.stage === v ? 'selected' : '') + '>' + esc(v) + '</option>').join('') + '</select>' +
     searchBox('搜索姓名、岗位或进展', f.q) +
-    '</div><div class="split-line"><p class="meta">匹配 ' + records.length + ' 人 / 工作台共 ' + ds.cases.length + ' 人</p>' + command('scope', '', '收录范围', 'link-btn') + '</div>' +
-    table(['候选人', '应聘岗位', '最近阶段', '下一步', '跟进日', '进展日期'], rows || emptyRow(6, '没有匹配的候选人')) + '</section>';
+    '</div><div class="split-line" style="margin-bottom:10px"><p class="meta">匹配 ' + records.length + ' 人 / 工作台共 ' + ds.cases.length + ' 人</p>' + command('scope', '', '收录范围', 'link-btn') + '</div>' +
+    body + '</section>';
 }
 
 function actionsView() {
@@ -105,14 +153,14 @@ function sourcesView() {
   const f = filters.sources;
   const rows = uniqueSources().filter(s => searchable(f.q, s.title, s.date));
   const industries = seed.presets?.industries || [];
-  return head('资料与备份', '切换行业示例库、管理关联文档索引、导出本地 JSON 备份或重置数据。') +
-    '<section class="panel"><div class="panel-head"><h2>一键切换行业示例工作台</h2><span class="meta">当前：' + esc((industries.find(i => i.id === (ds.activeIndustry || 'tech-ai')) || {}).name || '互联网 / AI 产研') + '</span></div>' +
+  return head('资料与备份', '自定义工作台品牌周期、切换 6 大行业示例库、导入导出备份与管理关联文档。', command('workspace-settings', '', '⚙ 自定义公司与周期', 'btn primary')) +
+    '<section class="panel"><div class="panel-head"><h2>一键切换 6 大行业示例工作台</h2><span class="meta">当前：' + esc((industries.find(i => i.id === (ds.activeIndustry || 'tech-ai')) || {}).name || '互联网 / AI 产研') + '</span></div>' +
     '<p class="muted compact" style="margin-bottom:12px">选择不同行业后，岗位需求、候选人案例、业务面试题与周期对账会一键切换为该行业的完整示例（切换前建议先导出当前备份）。</p>' +
     '<div class="ind-grid">' + industries.map(ind =>
       '<button class="ind-card ' + ((ds.activeIndustry || 'tech-ai') === ind.id ? 'active' : '') + '" data-cmd="workspace-industry" data-id="' + esc(ind.id) + '"><strong>' + esc(ind.name) + '</strong><small>' + esc(ind.tagline) + '</small></button>'
     ).join('') + '</div></section>' +
     '<section class="panel stack"><div class="split-line"><div><h2>工作台备份与重置</h2><p class="muted compact">所有编辑仅保存在当前浏览器 localStorage，不上传任何服务器。更换浏览器或清理缓存前建议先导出备份。</p></div>' +
-    '<div class="hgap">' + command('export', '', '导出备份', 'btn primary') + command('import', '', '恢复备份') + command('reset-open', '', '重置当前行业示例', 'btn danger') + '</div></div></section>' +
+    '<div class="hgap">' + command('export', '', '导出 JSON 备份', 'btn primary') + command('import', '', '恢复 JSON 备份') + command('csv-export', '', '导出候选人 CSV') + command('reset-open', '', '重置当前行业示例', 'btn danger') + '</div></div></section>' +
     '<section class="panel stack"><div class="toolbar"><h2>关联资料索引</h2>' + searchBox('搜索文档名称或日期', f.q) + '</div>' +
     '<div class="meta">支持接入飞书、Notion、钉钉、Confluence 或本地知识库链接，当前核对至 ' + esc(pack.asOf) + '。</div>' +
     rows.map(s =>
@@ -197,6 +245,24 @@ document.addEventListener('click', async ev => {
     case 'nav': navigate(id); break;
     case 'close': closeDialog(); break;
     case 'tab': filters[page].tab = id; render(); break;
+    case 'case-mode': filters.cases.mode = id; render(); break;
+    case 'case-advance': {
+      const [cid, nextStage] = id.split('|');
+      const row = ds.cases.find(c => c.id === cid);
+      if (!row || !nextStage) break;
+      await saveChange(draft => {
+        const target = draft.cases.find(c => c.id === cid);
+        target.stage = nextStage;
+        target.asOf = day();
+        target.localUpdatedAt = new Date().toISOString();
+        target.localEvidence = '看板一键推进至「' + nextStage + '」';
+      }, '看板推进 · ' + row.name + ' → ' + nextStage, 'case', cid);
+      break;
+    }
+    case 'csv-export': exportCasesCsv(); break;
+    case 'csv-template': downloadCsvTemplate(); break;
+    case 'csv-import': document.querySelector('#csv-upload').click(); break;
+    case 'workspace-settings': openWorkspaceSettings(); break;
     case 'biz-detail': showBiz(id); break;
     case 'source-detail': sourceDetail(id); break;
     case 'scope': openDialog('候选人收录范围', '<p>' + esc(activePack().scope || '') + '</p>'); break;
@@ -225,7 +291,7 @@ document.addEventListener('click', async ev => {
       if (!targetInd || id === (ds.activeIndustry || 'tech-ai')) break;
       openDialog(
         '切换行业示例工作台 · ' + targetInd.name,
-        '<p>将工作台的岗位需求、候选人跟进、业务面试题与周报对账切换为「' + esc(targetInd.name) + '」完整示例。切换前可勾选或手动导出当前记录。</p>' +
+        '<p>将工作台的岗位需求、候选人跟进、业务面试题与周报对账切换为「' + esc(targetInd.name) + '」完整示例。切换前可先导出当前 JSON 备份。</p>' +
         '<div class="form-actions"><button class="btn" data-cmd="close">取消</button><button class="btn primary" data-cmd="workspace-industry-confirm" data-id="' + esc(id) + '">确认切换行业示例</button></div>'
       );
       break;

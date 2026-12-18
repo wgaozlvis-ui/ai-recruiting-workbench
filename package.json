@@ -1,7 +1,7 @@
 {
   "name": "ai-recruiting-workbench",
-  "version": "2.0.0",
-  "description": "Zero-dependency local full-lifecycle Recruiting BP Workbench (multi-industry, single-file HTML) + 6 AI Agent Skills for HR & Talent Acquisition.",
+  "version": "3.0.0",
+  "description": "Zero-dependency local full-lifecycle Recruiting BP Workbench (6 industries, Kanban, CSV import/export, SLA alerts, Labor Law check) + 12 AI Agent Skills for HR & HRBP.",
   "private": false,
   "license": "MIT",
   "scripts": {

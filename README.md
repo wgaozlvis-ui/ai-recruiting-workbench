@@ -3,9 +3,12 @@
 > **零后端、零依赖、单文件 HTML 本地优先招聘工作台** + **开箱即用的 HR AI Agent Skills**  
 > 为一线招聘 BP、校招/社招负责人与精益 HR 团队设计，解决“多表割裂、进展无留痕、周报对账耗时、AI 提效难落地”的日常痛点。
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-08685d.svg)](LICENSE)
-[![Zero Dependencies](https://img.shields.io/badge/Runtime%20Deps-0-24634f.svg)](#项目架构)
-[![Local-First](https://img.shields.io/badge/Storage-Local--First-173d41.svg)](#隐私与安全设计)
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-在线体验-08685d.svg)](https://wgaozlvis-ui.github.io/ai-recruiting-workbench/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-24634f.svg)](LICENSE)
+[![Zero Dependencies](https://img.shields.io/badge/Runtime%20Deps-0-173d41.svg)](#项目架构)
+[![Local-First](https://img.shields.io/badge/Storage-Local--First-4f7a8b.svg)](#隐私与安全设计)
+
+👉 **在线体验 Demo（内置全脱敏产研示例数据）**：https://wgaozlvis-ui.github.io/ai-recruiting-workbench/
 
 ---
 

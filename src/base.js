@@ -624,7 +624,7 @@ function homeView() {
       (s.sources?.[0] ? command('source-detail', s.sources[0], '复盘依据', 'link-btn') : '') + '</div>').join('') + '</div></section>';
 
   const subTitle = (ws.subtitle || '产研招聘跟进与交付记录') + '　/　资料核至 ' + esc(pack.asOf);
-  return head(ws.productName || '招聘 BP 工作台', subTitle, command('nav', 'lifecycle', '✦ 全流程招聘', 'btn') + command('action-new', '', '＋ 记跟进', 'btn primary')) +
+  return head(ws.productName || '招聘 BP 工作台', subTitle, command('lc-jump-screen', '', '📄 上传简历初筛', 'btn') + command('nav', 'lifecycle', '✦ 全流程招聘', 'btn') + command('action-new', '', '＋ 记跟进', 'btn primary')) +
     hero + slaStrip + funnel +
     '<div class="overview-grid">' +
       pane('优先跟进', command('nav', 'actions', '全部 ' + queue.length + ' 件', 'link-btn'), queue.slice(0, 4).map(followUpItem).join('') || '<p class="empty">当前事项均已完成</p>') +

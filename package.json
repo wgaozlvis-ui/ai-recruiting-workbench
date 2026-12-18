@@ -8,7 +8,8 @@
     "build": "node scripts/build.cjs docs/index.html",
     "verify": "node scripts/verify.cjs",
     "screenshots": "node scripts/capture-screenshots.cjs",
-    "audit:privacy": "node scripts/audit-privacy.cjs"
+    "audit:privacy": "node scripts/audit-privacy.cjs",
+    "audit:skills": "node scripts/audit-skills.cjs"
   },
   "keywords": [
     "hr",

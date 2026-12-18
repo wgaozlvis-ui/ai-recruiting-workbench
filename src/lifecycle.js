@@ -29,11 +29,14 @@ const lcState = {
   jdDraft: '',
   screen: {
     candidateName: '',
+    fileName: '',
+    parseNote: '',
     resumeText: '',
     hardScore: 20,
     fitScore: 24,
     evidenceScore: 22,
-    riskScore: 12
+    riskScore: 12,
+    batch: []
   },
   interviewPicked: {},
   customQuestion: '',
@@ -353,13 +356,30 @@ function renderScreenStep(ind, role) {
   const verdict = total >= 80 ? ['强烈推荐推进', 'green'] : total >= 65 ? ['建议沟通核实后推进', 'gold'] : ['暂不建议推进', 'red'];
   const match = analyzeResumeMatch(sc.resumeText, role);
 
-  const left = '<section class="panel"><div class="panel-head"><h2>④ 简历结构化初筛</h2>' + chip(role.name, 'blue') + '</div>' +
-    '<div class="form-grid">' +
-    '<label class="field"><span>候选人姓名</span><input data-lc="screen.candidateName" placeholder="例如：林子轩" value="' + esc(sc.candidateName) + '"></label>' +
-    '<label class="field"><span>当前初筛结论</span><input disabled value="' + esc(verdict[0] + '（' + total + ' / 100）') + '"></label>' +
-    '<label class="field wide"><span>粘贴候选人简历正文（本地即时做 JD 关键词覆盖分析，不上传）</span><textarea data-lc="screen.resumeText" rows="7" placeholder="粘贴候选人的教育经历、工作/实习履历与项目亮点，右侧立即计算 JD 核心词命中率与量化证据...">' + esc(sc.resumeText) + '</textarea></label>' +
+  const batchHtml = (sc.batch || []).length > 1
+    ? '<div class="batch-list">' + sc.batch.map((item, i) =>
+      '<div class="batch-row ' + (item.fileName === sc.fileName ? 'active' : '') + '">' +
+      '<div><strong>' + esc(item.candidateName || item.fileName) + '</strong> <span class="meta">(' + esc(item.fileName) + ')</span></div>' +
+      '<div class="hgap">' + chip('命中 ' + item.ratio + '%', item.ratio >= 60 ? 'green' : 'gold') + chip(item.total + ' 分', item.total >= 80 ? 'green' : item.total >= 65 ? 'gold' : 'red') +
+      command('lc-batch-pick', String(i), '查看详情', 'btn sm') + '</div></div>'
+    ).join('') + '</div>'
+    : '';
+
+  const left = '<section class="panel"><div class="panel-head"><h2>④ 简历直接上传与结构化初筛</h2>' + chip(role.name, 'blue') + '</div>' +
+    '<div class="dropzone" id="resume-dropzone">' +
+    '<div><strong>📄 直接上传或拖拽简历文件（支持多份批量对比）</strong>' +
+    '<small>支持 .pdf / .docx / .txt / .md（纯本地解析，不上传任何服务器）' + (sc.fileName ? ' · 当前已载入：' + esc(sc.fileName) : '') + '</small></div>' +
+    '<div class="hgap">' + command('lc-resume-upload', '', '选择简历文件', 'btn primary') +
+    (sc.resumeText.trim() ? command('lc-resume-clear', '', '清空重传', 'btn') : '') + '</div>' +
     '</div>' +
-    '<h3 class="blockgap">四维循证评分卡（总分 100）</h3>' +
+    (sc.parseNote ? '<p class="note" style="margin-top:0">' + esc(sc.parseNote) + '</p>' : '') +
+    batchHtml +
+    '<div class="form-grid" style="margin-top:10px">' +
+    '<label class="field"><span>候选人姓名</span><input data-lc="screen.candidateName" placeholder="上传后自动识别或手动填写" value="' + esc(sc.candidateName) + '"></label>' +
+    '<label class="field"><span>当前初筛结论</span><input disabled value="' + esc(verdict[0] + '（' + total + ' / 100）') + '"></label>' +
+    '<label class="field wide"><span>简历解析正文（也可直接粘贴或手动补充编辑）</span><textarea data-lc="screen.resumeText" rows="7" placeholder="点击上方「选择简历文件」直接上传 PDF / Word(.docx) / TXT / MD，或直接粘贴简历正文，右侧立即计算 JD 核心词命中率与量化证据...">' + esc(sc.resumeText) + '</textarea></label>' +
+    '</div>' +
+    '<h3 class="blockgap">四维循证评分卡（总分 100 · 上传时自动预估，可手动微调）</h3>' +
     '<div class="score-grid" style="margin-top:10px">' +
     '<label class="field"><span>硬性门槛匹配（0–25）：<b>' + sc.hardScore + '</b></span><input type="range" min="0" max="25" data-lc="screen.hardScore" value="' + sc.hardScore + '"></label>' +
     '<label class="field"><span>履历与业务贴合（0–30）：<b>' + sc.fitScore + '</b></span><input type="range" min="0" max="30" data-lc="screen.fitScore" value="' + sc.fitScore + '"></label>' +
@@ -377,7 +397,7 @@ function renderScreenStep(ind, role) {
       ? '<p class="meta" style="margin-top:4px">命中 ' + match.matched.length + ' / ' + match.kws.length + ' 个核心词（覆盖率 ' + match.ratio + '%）</p>' +
         '<div class="kw-tags">' + match.matched.map(k => chip('✓ ' + k, 'green')).join('') + match.missing.map(k => chip('缺 ' + k)).join('') + '</div>' +
         '<h3 class="blockgap">简历量化证据提取</h3><div class="kw-tags">' + (match.numbers.length ? match.numbers.map(n => chip(n, 'blue')).join('') : '<span class="meta">暂未识别到量化指标（建议面试重点追问结果数据）</span>') + '</div>'
-      : '<p class="muted compact" style="margin-top:6px">在左侧粘贴简历正文后，这里会自动高亮命中的 JD 关键词、缺失门槛以及简历里的量化成果。</p>') +
+      : '<p class="muted compact" style="margin-top:6px">上传简历或粘贴正文后，这里会自动高亮命中的 JD 关键词、缺失门槛以及简历里的量化成果。</p>') +
     '</div>' +
     '<div class="form-actions">' + command('lc-step', 'interview', '下一步：生成业务面试题 →', 'btn primary') + '</div></aside>';
 
@@ -598,6 +618,34 @@ function lifecycleEvent(cmd, id) {
       render();
       notify('已重置为「' + role.name + '」默认模板');
       return true;
+    case 'lc-jump-screen':
+      lcState.step = 'screen';
+      navigate('lifecycle');
+      return true;
+    case 'lc-resume-upload':
+      document.querySelector('#resume-upload')?.click();
+      return true;
+    case 'lc-resume-clear':
+      lcState.screen = {candidateName: '', fileName: '', parseNote: '', resumeText: '', hardScore: 20, fitScore: 24, evidenceScore: 22, riskScore: 12, batch: []};
+      render();
+      return true;
+    case 'lc-batch-pick': {
+      const picked = lcState.screen.batch?.[Number(id)];
+      if (picked) {
+        Object.assign(lcState.screen, {
+          candidateName: picked.candidateName,
+          fileName: picked.fileName,
+          parseNote: picked.parseNote,
+          resumeText: picked.resumeText,
+          hardScore: picked.hardScore,
+          fitScore: picked.fitScore,
+          evidenceScore: picked.evidenceScore,
+          riskScore: picked.riskScore
+        });
+        render();
+      }
+      return true;
+    }
     case 'lc-step':
       lcState.step = id;
       render();
@@ -793,3 +841,217 @@ function lifecycleEvent(cmd, id) {
   }
   return false;
 }
+
+// --- Zero-dependency local resume parser (.txt / .md / .html / .docx / .pdf) ---
+async function inflateBytes(u8, format) {
+  if (typeof DecompressionStream === 'undefined') return null;
+  const ds = new DecompressionStream(format);
+  const writer = ds.writable.getWriter();
+  writer.write(u8);
+  writer.close();
+  const buf = await new Response(ds.readable).arrayBuffer();
+  return new Uint8Array(buf);
+}
+
+async function extractDocxText(u8) {
+  // Scan ZIP local file headers or central directory for word/document.xml
+  const view = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+  let pos = 0;
+  const dec = new TextDecoder('utf-8');
+  while (pos + 30 < u8.length) {
+    if (view.getUint32(pos, true) !== 0x04034b50) break;
+    const method = view.getUint16(pos + 8, true);
+    let compSize = view.getUint32(pos + 18, true);
+    const nameLen = view.getUint16(pos + 26, true);
+    const extraLen = view.getUint16(pos + 28, true);
+    const name = dec.decode(u8.subarray(pos + 30, pos + 30 + nameLen));
+    const dataStart = pos + 30 + nameLen + extraLen;
+    if (compSize === 0 || compSize === 0xffffffff) {
+      // Fallback: find next PK signature if data descriptor is used
+      let scan = dataStart;
+      while (scan + 4 < u8.length && view.getUint32(scan, true) !== 0x04034b50 && view.getUint32(scan, true) !== 0x02014b50) scan++;
+      compSize = scan - dataStart;
+    }
+    const payload = u8.subarray(dataStart, dataStart + compSize);
+    if (name === 'word/document.xml') {
+      const rawXml = method === 0 ? payload : method === 8 ? await inflateBytes(payload, 'deflate-raw') : null;
+      if (!rawXml) throw Error('不支持的 DOCX 压缩方式');
+      const xml = dec.decode(rawXml);
+      return xml
+        .replace(/<\/w:p>/g, '\n')
+        .replace(/<w:tab\/>/g, ' ')
+        .replace(/<[^>]+>/g, '')
+        .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'")
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
+    }
+    pos = dataStart + compSize;
+  }
+  throw Error('未在 DOCX 中找到正文内容');
+}
+
+function decodePdfLiteral(s) {
+  return s
+    .replace(/\\n/g, '\n').replace(/\\r/g, '\r').replace(/\\t/g, '\t')
+    .replace(/\\([()\\])/g, '$1')
+    .replace(/\\([0-7]{1,3})/g, (_, oct) => String.fromCharCode(parseInt(oct, 8)));
+}
+
+function extractPdfOperators(content) {
+  const chunks = [];
+  const tjRe = /\(([^()\\]*(?:\\.[^()\\]*)*)\)\s*Tj|\[((?:[^[\]]|\n)*?)\]\s*TJ/g;
+  let m;
+  while ((m = tjRe.exec(content))) {
+    if (m[1] != null) {
+      chunks.push(decodePdfLiteral(m[1]));
+    } else if (m[2] != null) {
+      const inner = [];
+      const partRe = /\(([^()\\]*(?:\\.[^()\\]*)*)\)/g;
+      let pm;
+      while ((pm = partRe.exec(m[2]))) inner.push(decodePdfLiteral(pm[1]));
+      if (inner.length) chunks.push(inner.join(''));
+    }
+  }
+  return chunks.join(' ').replace(/\s{2,}/g, ' ').trim();
+}
+
+async function extractPdfText(u8) {
+  const latin = new TextDecoder('latin1').decode(u8);
+  const parts = [];
+  const streamRe = /stream\r?\n([\s\S]*?)\r?\nendstream/g;
+  let m;
+  while ((m = streamRe.exec(latin))) {
+    const start = m.index + m[0].indexOf(m[1]);
+    const slice = u8.subarray(start, start + m[1].length);
+    let decoded = '';
+    try {
+      const inf = await inflateBytes(slice, 'deflate');
+      if (inf) decoded = new TextDecoder('utf-8', {fatal: false}).decode(inf);
+    } catch {
+      decoded = m[1];
+    }
+    if (decoded && /(BT|Tj|TJ)/.test(decoded)) {
+      const txt = extractPdfOperators(decoded);
+      if (txt) parts.push(txt);
+    }
+  }
+  const merged = parts.join('\n').replace(/[^\x20-\x7E\u4E00-\u9FFF\u3000-\u303F\uFF00-\uFFEF\n\r\t]/g, ' ').replace(/\s{3,}/g, '\n').trim();
+  return merged;
+}
+
+function inferCandidateName(fileName, text) {
+  const base = fileName.replace(/\.[^.]+$/, '')
+    .replace(/(个人简历|最新简历|简历|应聘|求职|校招|社招|Java|Go|Python|前端|后端|产品经理|测试|运营|财务|HRBP|CRA|RA|KA|202\d届?|【.*?】|\(.*?\))/gi, ' ')
+    .replace(/[-_—–·\s]+/g, ' ').trim();
+  const fileMatch = base.match(/[\u4e00-\u9fa5]{2,4}/);
+  if (fileMatch) return fileMatch[0];
+  const lineMatch = (text || '').slice(0, 120).match(/(?:姓名[:：\s]*)?([\u4e00-\u9fa5]{2,4})(?:\s|\n|$)/);
+  return lineMatch ? lineMatch[1] : '';
+}
+
+function estimateScores(text, role) {
+  const m = analyzeResumeMatch(text, role);
+  const hardScore = Math.min(25, Math.max(10, Math.round(12 + (m.ratio / 100) * 13)));
+  const fitScore = Math.min(30, Math.max(12, Math.round(14 + (m.ratio / 100) * 16)));
+  const evidenceScore = Math.min(30, Math.max(10, 12 + m.numbers.length * 3));
+  const hasGap = /(3个月|半年|空窗|频繁)/.test(text || '');
+  const riskScore = hasGap ? 10 : 13;
+  return {hardScore, fitScore, evidenceScore, riskScore, ratio: m.ratio, total: hardScore + fitScore + evidenceScore + riskScore};
+}
+
+async function parseResumeFile(file) {
+  const name = file.name;
+  const ext = (name.split('.').pop() || '').toLowerCase();
+  const buf = new Uint8Array(await file.arrayBuffer());
+  let text = '';
+  let parseNote = '';
+
+  if (ext === 'docx') {
+    text = await extractDocxText(buf);
+    parseNote = '已从 Word (.docx) 本地提取正文。';
+  } else if (ext === 'pdf') {
+    text = await extractPdfText(buf);
+    parseNote = text.length >= 60
+      ? '已从 PDF 本地提取文本层内容（如含排版/特殊字体缺失，可在下方直接补充）。'
+      : '检测到该 PDF 可能为扫描图片或特殊字体编码，仅提取到少量字符；建议直接复制粘贴简历正文或上传 .docx / .txt。';
+  } else {
+    text = new TextDecoder('utf-8', {fatal: false}).decode(buf);
+    if (text.includes('\uFFFD')) {
+      try { text = new TextDecoder('gbk').decode(buf); } catch {}
+    }
+    if (ext === 'html' || ext === 'htm') {
+      text = text.replace(/<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script>/gi, '').replace(/<[^>]+>/g, ' ').replace(/\s{2,}/g, '\n');
+    }
+    parseNote = '已从 ' + ext.toUpperCase() + ' 文件本地载入全文。';
+  }
+  return {fileName: name, text: text.trim(), parseNote};
+}
+
+async function handleResumeFiles(fileList) {
+  const files = Array.from(fileList || []).filter(Boolean);
+  if (!files.length) return;
+  const role = getRoleTemplate(getIndustry());
+  const results = [];
+  for (const f of files.slice(0, 15)) {
+    try {
+      const parsed = await parseResumeFile(f);
+      const candidateName = inferCandidateName(parsed.fileName, parsed.text);
+      const scores = estimateScores(parsed.text, role);
+      results.push({
+        fileName: parsed.fileName,
+        candidateName,
+        parseNote: parsed.parseNote,
+        resumeText: parsed.text,
+        ...scores
+      });
+    } catch (err) {
+      results.push({
+        fileName: f.name,
+        candidateName: inferCandidateName(f.name, ''),
+        parseNote: '解析失败：' + (err.message || '请尝试转换为 .docx / .txt 或直接粘贴正文'),
+        resumeText: '',
+        hardScore: 15, fitScore: 18, evidenceScore: 15, riskScore: 12, ratio: 0, total: 60
+      });
+    }
+  }
+  results.sort((a, b) => b.total - a.total);
+  const top = results[0];
+  lcState.step = 'screen';
+  lcState.screen = {
+    candidateName: top.candidateName,
+    fileName: top.fileName,
+    parseNote: results.length > 1 ? '已批量解析 ' + results.length + ' 份简历并按匹配分排序，当前展示第 1 名。' : top.parseNote,
+    resumeText: top.resumeText,
+    hardScore: top.hardScore,
+    fitScore: top.fitScore,
+    evidenceScore: top.evidenceScore,
+    riskScore: top.riskScore,
+    batch: results
+  };
+  render();
+  notify(results.length > 1 ? '已批量解析 ' + results.length + ' 份简历' : '已载入简历：' + top.fileName);
+}
+
+document.querySelector('#resume-upload')?.addEventListener('change', ev => {
+  const files = ev.target.files;
+  void handleResumeFiles(files);
+  ev.target.value = '';
+});
+
+document.addEventListener('dragover', ev => {
+  const dz = ev.target.closest?.('#resume-dropzone');
+  if (dz) { ev.preventDefault(); dz.classList.add('drag'); }
+});
+
+document.addEventListener('dragleave', ev => {
+  const dz = ev.target.closest?.('#resume-dropzone');
+  if (dz) dz.classList.remove('drag');
+});
+
+document.addEventListener('drop', ev => {
+  const dz = ev.target.closest?.('#resume-dropzone');
+  if (!dz) return;
+  ev.preventDefault();
+  dz.classList.remove('drag');
+  if (ev.dataTransfer?.files?.length) void handleResumeFiles(ev.dataTransfer.files);
+});

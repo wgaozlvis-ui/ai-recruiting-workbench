@@ -72,10 +72,28 @@ function findBrowserExecutable() {
       await pg.waitForFunction(() => !document.querySelector('#dialog').open);
     };
 
-    // Hero KPI & Funnel render
+    // Hero KPI, Funnel & Quick Resume Upload jump render
     await pg.locator('.hero-num strong').waitFor();
     assert.ok(Number(await pg.locator('.hero-num strong').innerText()) > 0);
     assert.equal(await pg.locator('.funnel-step').count(), 5);
+    await b('lc-jump-screen').click();
+    assert.match(await pg.locator('#view').innerText(), /直接上传或拖拽简历文件/);
+    await pg.locator('#resume-upload').setInputFiles([
+      {
+        name: '王明哲-Java后端.txt',
+        mimeType: 'text/plain',
+        buffer: Buffer.from('王明哲\n5年Java和Go后端开发经验，熟悉MySQL索引优化、Redis与高并发订单接口，接口P99延迟降低40%，支撑3000 QPS。', 'utf8')
+      },
+      {
+        name: '陈小雨-Java.md',
+        mimeType: 'text/markdown',
+        buffer: Buffer.from('# 陈小雨\n1年Java实习经验。', 'utf8')
+      }
+    ]);
+    await pg.locator('.batch-list').waitFor();
+    assert.equal(await pg.locator('.batch-row').count(), 2);
+    assert.equal(await pg.locator('[data-lc="screen.candidateName"]').inputValue(), '王明哲');
+    assert.match(await pg.locator('.lc-grid > aside').innerText(), /40%/);
 
     // Navigate all 8 pages
     for (const id of ['lifecycle', 'roles', 'cases', 'actions', 'business', 'report', 'sources']) {

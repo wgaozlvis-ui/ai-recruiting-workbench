@@ -1,0 +1,250 @@
+{
+  "scope": "本示例工作台收录当前周期内进入筛选、面试或 Offer 阶段的关键产研候选人（共 10 位虚构样本），用于演示阶段追踪、跟进提醒、对账与周报生成。实际使用时可通过「新增候选人」或修改 data/pipeline.json 接入你的真实记录。",
+  "sources": [
+    {
+      "id": "src-sheet",
+      "title": "Q4 产研候选人跟进总表（校招 + 社招示例）",
+      "date": "2026-12-10",
+      "url": "",
+      "note": "记录所有在流程候选人的最近一次面试状态与下次联系节点。"
+    },
+    {
+      "id": "src-funnel",
+      "title": "产研招聘漏斗阶段复盘 · 11.15–12.08",
+      "date": "2026-12-08",
+      "url": "",
+      "note": "基于招聘渠道导出数据清洗去重后的阶段转化分析。"
+    },
+    {
+      "id": "src-offer-log",
+      "title": "周期 Offer 发放与签回核对台账",
+      "date": "2026-12-10",
+      "url": "",
+      "note": "用于与招聘系统审批流交叉核对入职交付数。"
+    }
+  ],
+  "initialChecks": {
+    "campusDev": {
+      "issued": 2,
+      "signed": 1,
+      "hired": 1,
+      "asOf": "2026-12-10",
+      "evidence": "核对 Q4 Offer 签回与入职台账（12.10）"
+    },
+    "campusProduct": {
+      "issued": 1,
+      "signed": 1,
+      "hired": 0,
+      "asOf": "2026-12-10",
+      "evidence": "1 名校招产品已签三方，约定 2027 年 2 月提前实习入职"
+    }
+  },
+  "cases": [
+    {
+      "id": "cand-1",
+      "name": "周明轩",
+      "track": "社招",
+      "role": "交易引擎高级 Java 工程师",
+      "linkedRoleId": "dept-trade-java",
+      "stage": "一面通过",
+      "asOf": "2026-12-09",
+      "due": "2026-12-12",
+      "next": "协调交易引擎负责人与架构师排定二面档期",
+      "notes": "5 年电商订单与结算经验，一面算法与分布式事务表现扎实；期望薪资在预算中位线内。",
+      "sources": ["src-sheet"]
+    },
+    {
+      "id": "cand-2",
+      "name": "陆知遥",
+      "track": "校招",
+      "role": "校招开发（后端 / AI 全栈）",
+      "linkedRoleId": "dept-ai-agent",
+      "stage": "终面通过",
+      "asOf": "2026-12-10",
+      "due": "2026-12-11",
+      "next": "跟进薪酬审批并准备谈薪电话",
+      "notes": "有 2 段大模型应用与后端实习，现场手写 Tool Calling 容错逻辑清晰；手头有 1 个竞品 Offer，需加快审批。",
+      "sources": ["src-sheet", "src-offer-log"]
+    },
+    {
+      "id": "cand-3",
+      "name": "沈思远",
+      "track": "校招",
+      "role": "校招产品经理（SaaS / AI 应用）",
+      "stage": "Offer 已签回",
+      "asOf": "2026-12-06",
+      "due": "",
+      "next": "入职前两周同步宿舍与导师对接信息",
+      "notes": "已完成 Offer 签回与三方寄送，意向稳定，约定年后提前实习。",
+      "sources": ["src-sheet", "src-offer-log"]
+    },
+    {
+      "id": "cand-4",
+      "name": "许嘉宁",
+      "track": "校招",
+      "role": "校招开发（后端 / AI 全栈）",
+      "stage": "已入职",
+      "asOf": "2026-12-02",
+      "due": "",
+      "next": "完成首月融入回访",
+      "notes": "12 月 2 日正式报到实习，目前负责内部数据同步工具模块，导师反馈上手很快。",
+      "sources": ["src-offer-log"]
+    },
+    {
+      "id": "cand-5",
+      "name": "顾清河",
+      "track": "校招",
+      "role": "校招测试开发工程师",
+      "stage": "复试已排期",
+      "asOf": "2026-12-10",
+      "due": "2026-12-12",
+      "next": "会前 30 分钟发会议提醒并确认测试主管出席",
+      "notes": "一面 Python 自动化框架与边界场景拆解得分高，复试重点看稳定性排查实战。",
+      "sources": ["src-sheet"]
+    },
+    {
+      "id": "cand-6",
+      "name": "唐景行",
+      "track": "社招",
+      "role": "AI 应用工程师（Agent 方向）",
+      "linkedRoleId": "dept-ai-agent",
+      "stage": "复试待反馈",
+      "asOf": "2026-12-09",
+      "due": "2026-12-11",
+      "next": "向 AI 平台组苏总监催收二面书面评语",
+      "notes": "3 年全栈 + 1 年 RAG/Agent 落地经验，候选人重点关注团队算力预算与业务闭环。",
+      "sources": ["src-sheet"]
+    },
+    {
+      "id": "cand-7",
+      "name": "叶舒瑶",
+      "track": "校招",
+      "role": "校招产品经理（SaaS / AI 应用）",
+      "stage": "待终面",
+      "asOf": "2026-12-08",
+      "due": "2026-12-13",
+      "next": "预约产研 VP 终面并提前同步候选人作品集",
+      "notes": "B 端审批流实习经历贴合，表达有条理；终面需提前帮候选人了解公司产品矩阵。",
+      "sources": ["src-sheet"]
+    },
+    {
+      "id": "cand-8",
+      "name": "程子墨",
+      "track": "社招",
+      "role": "交易引擎高级 Java 工程师",
+      "linkedRoleId": "dept-trade-java",
+      "stage": "录用审批中",
+      "asOf": "2026-12-10",
+      "due": "2026-12-12",
+      "next": "跟进 HRD 审批节点，获批后当日发正式 Offer",
+      "notes": "7 年支付与清结算背景，终面评价 S 级；在职看机会，入职周期约 30 天。",
+      "sources": ["src-sheet", "src-offer-log"]
+    },
+    {
+      "id": "cand-9",
+      "name": "方亦舟",
+      "track": "校招",
+      "role": "校招测试开发工程师",
+      "stage": "一面待反馈",
+      "asOf": "2026-12-10",
+      "due": "2026-12-11",
+      "next": "汇总一面面试官评分，决定是否推进复试",
+      "notes": "简历项目偏功能测试，需核对接口脚本编写是否独立完成。",
+      "sources": ["src-sheet"]
+    },
+    {
+      "id": "cand-10",
+      "name": "宋怀安",
+      "track": "社招",
+      "role": "商业数据产品经理",
+      "linkedRoleId": "dept-data-pm",
+      "stage": "终面未通过",
+      "asOf": "2026-12-05",
+      "due": "",
+      "next": "已礼貌发感谢信并归档人才库",
+      "notes": "看板呈现能力强，但 SQL 自主分析与复杂指标拆解深度未达用人方预期。",
+      "sources": ["src-sheet", "src-funnel"]
+    }
+  ],
+  "actions": [
+    {
+      "id": "act-1",
+      "title": "锁定本周 3 场核心研发与产品复试排期",
+      "role": "校招开发 / 交易引擎 Java",
+      "due": "2026-12-11",
+      "status": "待推进",
+      "owner": "林辰",
+      "reason": "优先保住周明轩、陆知遥、叶舒瑶 3 位高潜候选人的推进节奏，防止被竞品截胡。",
+      "sources": ["src-meeting", "src-sheet"]
+    },
+    {
+      "id": "act-2",
+      "title": "催收 AI 平台组与测开组 2 份超 24h 面试反馈",
+      "role": "AI 应用工程师 / 校招测开",
+      "due": "2026-12-11",
+      "status": "等待反馈",
+      "owner": "林辰",
+      "reason": "唐景行与方亦舟面试已结束，需在今日下班前拿齐书面结论并给候选人同步预期。",
+      "sources": ["src-meeting"]
+    },
+    {
+      "id": "act-3",
+      "title": "跟进程子墨与陆知遥薪酬审批并准备谈薪策略",
+      "role": "交易引擎 Java / 校招开发",
+      "due": "2026-12-12",
+      "status": "进行中",
+      "owner": "林辰",
+      "reason": "核对薪酬带宽、年终奖口径及入职日期，确保获批后 2 小时内完成沟通。",
+      "sources": ["src-offer-log"]
+    },
+    {
+      "id": "act-4",
+      "title": "与数据中台周经理二次对齐商业数据 PM 职级与画像",
+      "role": "商业数据产品经理",
+      "due": "2026-12-14",
+      "status": "待核对",
+      "owner": "林辰",
+      "reason": "结合宋怀安终面未通过的复盘，补充 SQL 实操门槛到 JD 与初筛题中。",
+      "sources": ["src-dept-req", "src-funnel"]
+    },
+    {
+      "id": "act-5",
+      "title": "整理 12 月第二周产研招聘漏斗周报并同步例会",
+      "role": "产研招聘整体",
+      "due": "2026-12-13",
+      "status": "待推进",
+      "owner": "林辰",
+      "reason": "使用周报页导出 Markdown 草稿，补充各渠道投递-一面转化率对比。",
+      "sources": ["src-funnel"]
+    }
+  ],
+  "stats": [
+    {
+      "id": "stat-1",
+      "period": "11.15 — 12.08",
+      "title": "有效沟通候选人",
+      "value": "246",
+      "unit": "人",
+      "detail": "渠道 JD 整改后，核心技术岗主动投递与回复率较上月提升 18%。",
+      "sources": ["src-funnel", "src-jd-audit"]
+    },
+    {
+      "id": "stat-2",
+      "period": "11.15 — 12.08",
+      "title": "累计安排有效面试",
+      "value": "34",
+      "unit": "场",
+      "detail": "整体到面率 76%，通过初筛结构化评分表减少无效面试耗时。",
+      "sources": ["src-funnel"]
+    },
+    {
+      "id": "stat-3",
+      "period": "11.01 — 12.10",
+      "title": "Offer 推进与签回",
+      "value": "3 / 2",
+      "unit": "发 / 签",
+      "detail": "已发放 3 份 Offer、签回 2 份、已到岗 1 人，另有 2 份在审批流中。",
+      "sources": ["src-offer-log"]
+    }
+  ]
+}

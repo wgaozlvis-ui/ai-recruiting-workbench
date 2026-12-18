@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>__PAGE_TITLE__</title>
+<style>/*__CSS__*/</style>
+</head>
+<body>
+<div class="frame">
+ <aside class="side">
+  <div class="brand"><i class="brand-mark" aria-hidden="true"><b></b><b></b><b></b></i><div><span id="brand-org"></span><small id="brand-product"></small></div></div>
+  <nav id="nav" aria-label="工作台导航"></nav>
+  <footer class="side-foot"><span class="avatar" id="owner-avatar"></span><span><strong id="owner-name"></strong><small id="owner-role"></small></span></footer>
+ </aside>
+ <div class="workspace">
+  <div class="top"><span>个人工作空间 <b>/</b> <strong id="crumb">工作总览</strong></span><span class="edition"><i></i>本地优先 · 数据仅存本机</span></div>
+  <main id="view" tabindex="-1"></main>
+ </div>
+</div>
+<dialog id="dialog"><div id="dialog-body"></div></dialog>
+<input type="file" id="upload" accept=".json,application/json" hidden>
+<div id="toast" role="status" aria-live="polite"></div>
+<script type="application/json" id="seed">__DATA__</script>
+<script>/*__JS__*/</script>
+</body>
+</html>

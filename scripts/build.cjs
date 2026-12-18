@@ -1,0 +1,94 @@
+'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const root = path.resolve(__dirname, '..');
+const dataDir = path.join(root, 'data');
+const srcDir = path.join(root, 'src');
+
+const read = (dir, name) => fs.readFileSync(path.join(dir, name), 'utf8').replace(/^\uFEFF/, '');
+
+const workspace = JSON.parse(read(dataDir, 'workspace.json'));
+const roles = JSON.parse(read(dataDir, 'roles.json'));
+const business = JSON.parse(read(dataDir, 'business.json'));
+const pipeline = JSON.parse(read(dataDir, 'pipeline.json'));
+
+const sources = [
+  ...(workspace.sources || []),
+  ...(roles.sources || []),
+  ...(business.sources || []),
+  ...(pipeline.sources || [])
+];
+
+for (const s of sources) {
+  if (s.url && !/^https:\/\/[^\s]+$/.test(s.url)) {
+    throw new Error('Invalid source URL (must be https:// or empty): ' + s.id + ' -> ' + s.url);
+  }
+}
+
+if (new Set(sources.map(s => s.id)).size !== sources.length) {
+  throw new Error('Duplicate source id detected across data/*.json');
+}
+
+const seed = {
+  workspace: workspace.workspace,
+  asOf: roles.asOf,
+  roles: roles.roles,
+  business: business.business,
+  cases: pipeline.cases,
+  actions: pipeline.actions,
+  stats: pipeline.stats,
+  scope: pipeline.scope,
+  initialChecks: pipeline.initialChecks || {},
+  sources
+};
+
+const sourceIds = new Set(sources.map(s => s.id));
+for (const row of [...seed.roles, ...seed.business, ...seed.cases, ...seed.actions, ...seed.stats]) {
+  for (const id of row.sources || []) {
+    if (!sourceIds.has(id)) {
+      throw new Error('Unknown source reference "' + id + '" in record "' + row.id + '"');
+    }
+  }
+}
+
+for (const action of seed.actions) {
+  action.asOf ??= seed.asOf;
+}
+
+const pinned = Array.isArray(seed.workspace?.pinnedActions) ? seed.workspace.pinnedActions : [];
+const rank = id => (pinned.includes(id) ? pinned.indexOf(id) : pinned.length);
+seed.actions.sort((a, b) => rank(a.id) - rank(b.id));
+
+const scripts = ['base.js', 'edit.js', 'report.js', 'views.js'].map(name => read(srcDir, name)).join('\n');
+new vm.Script(scripts);
+
+const pageTitle = [seed.workspace?.ownerName, seed.workspace?.productName || '招聘 BP 工作台'].filter(Boolean).join(' · ');
+
+const html = read(srcDir, 'index.template.html')
+  .replace('__PAGE_TITLE__', () => pageTitle)
+  .replace('/*__CSS__*/', () => read(srcDir, 'workbench.css'))
+  .replace('__DATA__', () => JSON.stringify(seed).replace(/</g, '\\u003c'))
+  .replace('/*__JS__*/', () => scripts);
+
+for (const token of ['__PAGE_TITLE__', '/*__CSS__*/', '__DATA__', '/*__JS__*/']) {
+  if (html.includes(token)) {
+    throw new Error('Unresolved template token: ' + token);
+  }
+}
+
+const outArg = process.argv[2] || 'docs/index.html';
+const outPath = path.resolve(root, outArg);
+fs.mkdirSync(path.dirname(outPath), {recursive: true});
+fs.writeFileSync(outPath, html, 'utf8');
+
+console.log(JSON.stringify({
+  output: path.relative(root, outPath),
+  bytes: Buffer.byteLength(html),
+  roles: seed.roles.length,
+  cases: seed.cases.length,
+  business: seed.business.length,
+  actions: seed.actions.length,
+  sources: seed.sources.length
+}));

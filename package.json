@@ -1,0 +1,22 @@
+{
+  "name": "ai-recruiting-workbench",
+  "version": "1.0.0",
+  "description": "Zero-dependency local Recruiting BP Workbench (single-file HTML) + AI Agent Skills for HR & Talent Acquisition.",
+  "private": false,
+  "license": "MIT",
+  "scripts": {
+    "build": "node scripts/build.cjs docs/index.html",
+    "verify": "node scripts/verify.cjs",
+    "audit:privacy": "node scripts/audit-privacy.cjs"
+  },
+  "keywords": [
+    "hr",
+    "recruiting",
+    "hrbp",
+    "ats",
+    "ai-agent",
+    "agent-skills",
+    "local-first",
+    "workbench"
+  ]
+}

@@ -1,0 +1,43 @@
+{
+  "workspace": {
+    "org": "星云数科（示例）",
+    "productName": "招聘 BP 工作台",
+    "ownerName": "林辰",
+    "ownerAvatar": "林",
+    "ownerRole": "招聘 BP",
+    "subtitle": "产研校招与社招全流程跟进、对账与周报工作台（示例数据）",
+    "storageKey": "ai-recruiting-workbench.demo.v1",
+    "timeZone": "Asia/Shanghai",
+    "goalOrder": ["campusDev", "campusProduct", "campusTest", "socialDev"],
+    "pinnedActions": ["act-1", "act-2", "act-3"],
+    "period": {
+      "title": "双月入职目标",
+      "label": "11.01 — 12.31",
+      "start": "2026-11-01",
+      "end": "2026-12-31",
+      "note": "示例排期：12 月 24 日前完成核心 Offer 签回，12 月 25–31 日做补位与入职验收。点击右侧「核对」可随时更新各岗位累计数据。",
+      "planSourceId": "src-okr"
+    },
+    "highlights": [
+      {
+        "date": "12.10",
+        "title": "Q4 产研校招复试通道提速",
+        "note": "例会明确核心后端与 AI 全栈岗位优先安排双人联面，反馈时效压至 24 小时内。",
+        "sourceId": "src-meeting"
+      },
+      {
+        "date": "12.09",
+        "title": "交易引擎组新增 3 个社招后端名额",
+        "note": "同步暂缓 1 个通用前端储备岗，寻访重心切向高并发 Java / Go 工程师。",
+        "sourceId": "src-dept-req"
+      },
+      {
+        "date": "12.08",
+        "title": "渠道 JD 整改完成并上线",
+        "note": "去除模糊职责描述，补充首月交付目标与技术栈，岗位投递转化率提升。",
+        "sourceId": "src-jd-audit"
+      }
+    ]
+  },
+  "sources": []
+}

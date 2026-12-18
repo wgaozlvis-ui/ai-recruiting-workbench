@@ -1,0 +1,257 @@
+const reportPeriod = ws.period || {start: '2026-11-01', end: '2026-12-31'};
+let reportWeek = '';
+
+function reportShift(iso, delta) {
+  const date = new Date(iso + 'T12:00:00Z');
+  date.setUTCDate(date.getUTCDate() + delta);
+  return date.toISOString().slice(0, 10);
+}
+
+function reportWeeks() {
+  const today = day();
+  const limit = today < reportPeriod.end ? (today < reportPeriod.start ? reportPeriod.end : today) : reportPeriod.end;
+  const ranges = [];
+  for (let from = reportPeriod.start; from <= limit;) {
+    const weekday = new Date(from + 'T12:00:00Z').getUTCDay();
+    const sun = reportShift(from, (7 - weekday) % 7);
+    const to = sun > reportPeriod.end ? reportPeriod.end : sun;
+    ranges.push({from, to, cutoff: to > limit ? limit : to});
+    from = reportShift(to, 1);
+  }
+  return ranges.reverse();
+}
+
+function reportGoals() {
+  return goals().filter(role => Number.isInteger(role.target));
+}
+
+function reportQty(n) {
+  return Number.isInteger(n) && n >= 0 ? String(n) : '待核';
+}
+
+function reportWeekData(range) {
+  const within = value => value && value >= range.from && value <= range.cutoff;
+  const sources = new Map(seed.sources.map(source => [source.id, source]));
+  const updates = (ds.history || []).filter(change => within(change.date))
+    .sort((a, b) => String(a.at).localeCompare(String(b.at)));
+  const sourceIds = new Set();
+  const addSources = ids => {
+    const refs = (ids || []).map(id => sources.get(id)).filter(s => s && s.date <= range.cutoff);
+    refs.forEach(s => sourceIds.add(s.id));
+    return refs.length;
+  };
+  const section = (title, items, empty) => [title, ...(items.length ? items.map(line => '• ' + line) : [empty])].join('\n');
+  const mdSection = (title, items, empty) => ['## ' + title, ...(items.length ? items.map(line => '- ' + line) : [empty])].join('\n');
+
+  const cases = new Map();
+  for (const c of seed.cases || []) {
+    if (within(c.asOf) && (c.sources?.length ? addSources(c.sources) : true)) {
+      cases.set(c.id, {date: c.asOf, row: c, showPlan: range.cutoff >= seed.asOf});
+    }
+  }
+  const actions = new Map();
+  for (const a of seed.actions || []) {
+    if (within(a.asOf || seed.asOf) && (a.sources?.length ? addSources(a.sources) : true)) {
+      actions.set(a.id, a);
+    }
+  }
+  for (const h of updates) {
+    if (h.type === 'case' && h.after && (!h.after.asOf || h.after.asOf <= range.cutoff)) {
+      cases.set(h.id, {date: h.date, row: h.after, showPlan: true});
+      addSources(h.after.sources);
+    }
+    if (h.type === 'action' && h.after) actions.set(h.id, h.after);
+  }
+
+  const caseLines = [...cases.values()].sort((a, b) => b.date.localeCompare(a.date)).map(({date, row, showPlan}) =>
+    date.slice(5) + ' ' + row.name + ' · ' + [row.track, row.role].filter(Boolean).join(' ') + '，' + row.stage +
+    (showPlan && row.next ? '。下一步 ' + row.next : '') + (showPlan && row.due ? '（计划 ' + row.due + '）' : '')
+  );
+  const plans = [...actions.values()].filter(a => !['已完成', '已关闭'].includes(a.status)).map(a => {
+    addSources(a.sources);
+    return a.title + '（' + a.status + (a.due ? '，计划 ' + a.due : '') + '）';
+  });
+  const changeLines = updates.filter(h => ['role', 'action'].includes(h.type)).map(h =>
+    h.date.slice(5) + ' ' + h.summary + (h.after?.status ? '（' + h.after.status + '）' : '')
+  );
+  const statLines = (seed.stats || []).filter(s => {
+    const dates = (s.sources || []).map(id => sources.get(id)?.date).filter(Boolean).sort();
+    return within(s.asOf || dates[0]) && (s.sources?.length ? addSources(s.sources) : true);
+  }).map(s => s.period + '，' + s.title + ' ' + s.value + s.unit + '。' + (s.detail || ''));
+
+  const checks = [];
+  for (const role of reportGoals()) {
+    const history = (ds.history || []).filter(h => h.type === 'check' && h.id === role.key)
+      .sort((a, b) => String(a.at).localeCompare(String(b.at)));
+    const byWeek = [];
+    const first = history.length ? history[0].before : ds.checks[role.key];
+    if (first && within(first.asOf)) byWeek.push(first);
+    for (const item of history) {
+      if (!item.after || item.date > range.cutoff || item.after.asOf > range.cutoff) continue;
+      if (within(item.date) || within(item.after.asOf)) byWeek.push(item.after);
+    }
+    const c = byWeek.at(-1);
+    if (!c) continue;
+    const gap = Number.isInteger(c.hired) ? Math.max(0, role.target - c.hired) : null;
+    checks.push(role.title + '，目标 ' + role.target + '，已发 ' + reportQty(c.issued) + '，签回 ' + reportQty(c.signed) +
+      '，入职 ' + reportQty(c.hired) + '，差额 ' + reportQty(gap) + '（' + c.asOf + ' 核对，' + c.evidence + '）');
+  }
+
+  const owner = ws.ownerName || '招聘负责人';
+  const periodTitle = reportPeriod.label || (reportPeriod.start + ' 至 ' + reportPeriod.end);
+  const sourceTitles = [...sourceIds].map(id => sources.get(id).title);
+
+  const draft = [
+    owner + '招聘周报 · ' + range.from + ' 至 ' + range.cutoff,
+    ...(statLines.length ? [section('本周招聘复盘数据', statLines, '')] : []),
+    section('候选人进展', caseLines, '本周暂无带日期的候选人节点。'),
+    section('本周业绩核对 · ' + periodTitle, checks, '本周暂无已核对的周期累计数据。'),
+    ...(changeLines.length ? [section('工作台跟进记录', changeLines, '')] : []),
+    section('后续动作', plans, '本周暂无待推进的后续动作。'),
+    ...(sourceTitles.length ? [section('依据', sourceTitles, '')] : [])
+  ].join('\n\n');
+
+  const markdown = [
+    '# ' + owner + '招聘周报（' + range.from + ' 至 ' + range.cutoff + '）',
+    ...(statLines.length ? [mdSection('本周招聘复盘数据', statLines, '')] : []),
+    mdSection('候选人进展', caseLines, '本周暂无带日期的候选人节点。'),
+    mdSection('本周业绩核对（' + periodTitle + '）', checks, '本周暂无已核对的周期累计数据。'),
+    ...(changeLines.length ? [mdSection('工作台跟进记录', changeLines, '')] : []),
+    mdSection('后续动作', plans, '本周暂无待推进的后续动作。'),
+    ...(sourceTitles.length ? [mdSection('依据', sourceTitles, '')] : [])
+  ].join('\n\n');
+
+  return {draft, markdown, sourceIds: [...sourceIds]};
+}
+
+function reportEvidence(role, c) {
+  const versions = (ds.history || []).filter(h => h.type === 'check' && h.id === role.key && h.before)
+    .sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  const previous = versions.map(({before: p}) => '<li>' + esc(p.asOf) + ' · 已发 ' + esc(reportQty(p.issued)) +
+    '，签回 ' + esc(reportQty(p.signed)) + '，入职 ' + esc(reportQty(p.hired)) + ' · ' + esc(p.evidence) + '</li>');
+  return '<div style="min-width:110px;max-width:290px;overflow-wrap:anywhere">' + esc(c.evidence || '待补依据') +
+    (previous.length ? '<details><summary>历史核对（' + previous.length + '）</summary><ul>' + previous.join('') + '</ul></details>' : '') + '</div>';
+}
+
+function reportView() {
+  const ranges = reportWeeks();
+  const selected = ranges.find(w => w.from === reportWeek) || ranges[0];
+  if (selected) reportWeek = selected.from;
+  const weekly = selected ? reportWeekData(selected) : {draft: '本期尚未开始。', markdown: '', sourceIds: []};
+  const rows = reportGoals().map(role => {
+    const c = ds.checks[role.key] || {};
+    const gap = Number.isInteger(c.hired) ? Math.max(0, role.target - c.hired) : null;
+    return '<tr><td><strong>' + esc(role.title) + '</strong></td><td>' + esc(role.target) + '</td><td>' +
+      esc(reportQty(c.issued)) + '</td><td>' + esc(reportQty(c.signed)) + '</td><td>' + esc(reportQty(c.hired)) +
+      '</td><td>' + esc(reportQty(gap)) + '</td><td>' + esc(c.asOf || '待核对') + '</td><td>' + reportEvidence(role, c) +
+      '</td><td><button class="btn" data-cmd="report-check" data-id="' + esc(role.key) + '">核对</button></td></tr>';
+  }).join('');
+  const opts = ranges.map(w => '<option value="' + esc(w.from) + '"' + (w.from === reportWeek ? ' selected' : '') + '>' +
+    esc(w.from.slice(5) + ' 至 ' + w.to.slice(5)) + '</option>').join('');
+  const planLinks = reportPeriod.planSourceId ? srcLinks([reportPeriod.planSourceId]) : '';
+  return '<header class="page-head"><div><h1>周报与对账</h1><p>' + esc((ws.ownerName || '个人') + '招聘交付 · ' + reportPeriod.start + ' 至 ' + reportPeriod.end) + '</p></div></header>' +
+    '<section class="panel"><div class="panel-head"><h2>周期累计对账</h2>' + planLinks + '</div>' +
+    (reportPeriod.note ? '<p class="muted compact">' + esc(reportPeriod.note) + '</p>' : '') +
+    '<div class="table-wrap"><table><thead><tr><th>岗位目标</th><th>入职目标</th><th>Offer 已发</th><th>已签回</th><th>已入职</th><th>入职差额</th><th>核对日</th><th>核对依据</th><th>操作</th></tr></thead><tbody>' + rows + '</tbody></table></div></section>' +
+    '<section class="panel stack"><div class="panel-head"><h2>招聘周报草稿</h2></div><div class="toolbar">' +
+    '<label>报告周 <select id="report-week">' + opts + '</select></label>' +
+    '<button class="btn" data-cmd="report-copy">复制草稿</button>' +
+    '<button class="btn" data-cmd="report-export">导出 TXT</button>' +
+    '<button class="btn" data-cmd="report-export-md">导出 Markdown</button></div>' +
+    '<div id="report-preview" tabindex="0" style="white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.85;font-size:14px">' + esc(weekly.draft) + '</div>' +
+    (weekly.sourceIds.length ? '<h3 class="sources-heading">周报依据</h3>' + srcLinks(weekly.sourceIds) : '') + '</section>';
+}
+
+function reportCheckDialog(key) {
+  const role = reportGoals().find(r => r.key === key);
+  if (!role) return;
+  const c = ds.checks[key] || {};
+  const max = day() < reportPeriod.end ? (day() < reportPeriod.start ? reportPeriod.end : day()) : reportPeriod.end;
+  const input = (name, label) => '<label class="field">' + label + '<input type="number" name="' + name +
+    '" min="0" step="1" placeholder="待核" value="' + esc(c[name] ?? '') + '"></label>';
+  openDialog(
+    '核对周期累计 · ' + role.title,
+    '<p class="muted compact">填入自 ' + esc(reportPeriod.start) + ' 至核对日的累计人数。已核为零填 0，尚未查到依据可留空。</p>' +
+    '<form id="report-form" data-key="' + esc(key) + '"><div class="form-grid">' +
+    input('issued', 'Offer 已发人数') + input('signed', 'Offer 签回人数') + input('hired', '实际入职人数') +
+    '<label class="field">核对日期<input name="asOf" type="date" required min="' + esc(reportPeriod.start) +
+    '" max="' + esc(max) + '" value="' + esc(c.asOf || max) + '"></label>' +
+    '<label class="field wide">核对依据<textarea name="evidence" rows="3" required placeholder="例如招聘系统审批记录、Offer 签回台账或入职花名册名称与日期">' +
+    esc(c.evidence || '') + '</textarea></label></div><p id="report-errors" class="form-note" role="alert"></p>' +
+    '<div class="form-actions"><button type="button" class="btn" data-cmd="report-cancel">取消</button><button type="submit" class="primary">保存核对</button></div></form>'
+  );
+}
+
+async function reportSave(form) {
+  if (!form.reportValidity()) return;
+  const role = reportGoals().find(item => item.key === form.dataset.key);
+  if (!role) return;
+  const fd = new FormData(form);
+  const c = {asOf: String(fd.get('asOf')), evidence: String(fd.get('evidence') || '').trim()};
+  for (const key of ['issued', 'signed', 'hired']) {
+    const raw = String(fd.get(key) || '').trim();
+    c[key] = raw === '' ? null : Number(raw);
+    if (raw !== '' && (!Number.isSafeInteger(c[key]) || c[key] < 0)) {
+      document.getElementById('report-errors').textContent = '人数请填写非负整数，未知人数留空。';
+      return;
+    }
+  }
+  const maxDate = day() < reportPeriod.end ? day() : reportPeriod.end;
+  if (!c.evidence || c.asOf < reportPeriod.start || c.asOf > reportPeriod.end || (day() >= reportPeriod.start && c.asOf > maxDate)) {
+    document.getElementById('report-errors').textContent = '请填写核对依据，并选择本期内的有效核对日期。';
+    return;
+  }
+  const previous = ds.checks[role.key];
+  if (previous && ['asOf', 'evidence', 'issued', 'signed', 'hired'].every(k => previous[k] === c[k])) {
+    closeDialog();
+    notify('这次核对与已保存的记录一致');
+    return;
+  }
+  await saveChange(draft => { draft.checks[role.key] = c; }, '核对' + role.title + '周期累计（' + c.asOf + '）', 'check', role.key);
+}
+
+async function reportCopy(value) {
+  try {
+    await navigator.clipboard.writeText(value);
+    notify('周报草稿已复制');
+  } catch {
+    const selection = window.getSelection();
+    const range = document.createRange();
+    range.selectNodeContents(document.getElementById('report-preview'));
+    selection.removeAllRanges();
+    selection.addRange(range);
+    notify('已选中草稿，可按 Ctrl+C 复制');
+  }
+}
+
+function reportEvent(cmd, id) {
+  if (cmd === 'report-check') { reportCheckDialog(id); return true; }
+  if (cmd === 'report-cancel') { closeDialog(); return true; }
+  if (!['report-copy', 'report-export', 'report-export-md'].includes(cmd)) return false;
+  const preview = document.getElementById('report-preview');
+  if (!preview) return false;
+  const prefix = (ws.ownerName || 'HR') + '招聘周报_';
+  if (cmd === 'report-copy') { void reportCopy(preview.textContent); return true; }
+  if (cmd === 'report-export') {
+    downloadFile(prefix + reportWeek + '.txt', '\uFEFF' + preview.textContent, 'text/plain;charset=utf-8');
+    return true;
+  }
+  const ranges = reportWeeks();
+  const selected = ranges.find(w => w.from === reportWeek) || ranges[0];
+  const md = selected ? reportWeekData(selected).markdown : preview.textContent;
+  downloadFile(prefix + reportWeek + '.md', md, 'text/markdown;charset=utf-8');
+  return true;
+}
+
+document.addEventListener('change', event => {
+  if (event.target.id === 'report-week') {
+    reportWeek = event.target.value;
+    render();
+  }
+});
+
+document.addEventListener('submit', event => {
+  if (event.target.id !== 'report-form') return;
+  event.preventDefault();
+  void reportSave(event.target);
+});

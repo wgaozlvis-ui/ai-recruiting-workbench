@@ -1,0 +1,207 @@
+function rolesView() {
+  const f = filters.roles;
+  const records = ds.roles.filter(r =>
+    (f.tab === '全部' || f.tab === r.scope) &&
+    searchable(f.q, r.title, r.owner, r.track, r.focus, r.priority, r.status)
+  );
+  const rows = records.map(r =>
+    '<tr><td>' + command('role-detail', r.id, r.title, 'table-link') + '<div class="meta">' + esc(r.track) + ' · ' + esc(r.scope) + '</div></td>' +
+    '<td>' + chip(r.status, r.status?.includes('暂缓') ? 'gold' : 'green') + '</td>' +
+    '<td>' + esc(r.priority || '待核') + '</td>' +
+    '<td>' + esc(r.owner || '待确认') + '</td>' +
+    '<td>' + esc(r.key ? r.target + ' 人目标' : r.hc != null ? r.hc + ' 个名额' : '待核') + '</td>' +
+    '<td>' + esc(r.asOf || '—') + '</td></tr>'
+  ).join('');
+  return head('岗位需求', '按个人目标、部门名额和评审储备统一管理招聘岗位。', command('role-new', '', '＋ 新增岗位', 'btn primary')) +
+    '<section class="panel"><div class="toolbar">' +
+    tabs(['全部', ...new Set(ds.roles.map(r => r.scope).filter(Boolean))], f.tab) +
+    searchBox('搜索岗位、负责人或模块', f.q) +
+    '</div>' + table(['岗位与范围', '需求状态', '推进顺序', '负责人', '人数口径', '记录日期'], rows || emptyRow(6, '没有匹配的岗位')) + '</section>';
+}
+
+function casesView() {
+  const f = filters.cases;
+  const stages = [...new Set(ds.cases.map(r => r.stage).filter(Boolean))].sort();
+  const records = ds.cases.filter(r =>
+    (f.tab === '全部' || r.track === f.tab) &&
+    (f.stage === '全部阶段' || r.stage === f.stage) &&
+    searchable(f.q, r.name, r.role, r.stage, r.next, r.notes)
+  ).sort((a, b) => Number(openCase(b)) - Number(openCase(a)) || (a.due || '9999').localeCompare(b.due || '9999') || (b.asOf || '').localeCompare(a.asOf || ''));
+  const rows = records.map(r =>
+    '<tr><td>' + command('case-detail', r.id, r.name, 'table-link') + '</td>' +
+    '<td>' + esc(r.role) + '<div class="meta">' + esc(r.track) + '</div></td>' +
+    '<td>' + chip(r.stage, /未通过|淘汰|关闭|放弃/.test(r.stage) ? '' : /待|排期/.test(r.stage) ? 'gold' : 'green') + '</td>' +
+    '<td>' + esc(r.next || '待补') + '</td>' +
+    '<td>' + esc(r.due || '—') + '</td>' +
+    '<td>' + esc(r.asOf || '待核') + '</td></tr>'
+  ).join('');
+  return head('候选人跟进', '追踪每位候选人的最近阶段、下一步动作与完整变更记录。', command('case-new', '', '＋ 新增候选人', 'btn primary')) +
+    '<section class="panel"><div class="toolbar">' +
+    tabs(['全部', '校招', '社招'], f.tab) +
+    '<select id="stage-filter" aria-label="筛选阶段">' + ['全部阶段', ...stages].map(v => '<option ' + (f.stage === v ? 'selected' : '') + '>' + esc(v) + '</option>').join('') + '</select>' +
+    searchBox('搜索姓名、岗位或进展', f.q) +
+    '</div><div class="split-line"><p class="meta">匹配 ' + records.length + ' 人 / 工作台共 ' + ds.cases.length + ' 人</p>' + command('scope', '', '收录范围', 'link-btn') + '</div>' +
+    table(['候选人', '应聘岗位', '最近阶段', '下一步', '跟进日', '进展日期'], rows || emptyRow(6, '没有匹配的候选人')) + '</section>';
+}
+
+function actionsView() {
+  const f = filters.actions;
+  const records = actionOrder(ds.actions.filter(a =>
+    (f.tab === '全部' || (f.tab === '已完成') === isDone(a)) &&
+    searchable(f.q, a.title, a.role, a.reason)
+  ));
+  const dated = f.tab === '已完成' ? [] : dueCases().filter(c => searchable(f.q, c.name, c.role, c.next));
+  return head('跟进事项', '设定跟进日，完成后强制留痕结果与依据。', command('action-new', '', '＋ 记跟进', 'btn primary')) +
+    '<section class="panel"><div class="toolbar">' +
+    tabs(['待办', '已完成', '全部'], f.tab) +
+    searchBox('搜索事项或岗位', f.q) +
+    '</div>' + records.map(actionRow).join('') + (records.length ? '' : '<p class="empty">当前筛选下没有事项</p>') + '</section>' +
+    (dated.length ? '<section class="panel stack"><h2>已设日期的候选人跟进</h2>' + dated.map(row => followUpItem({type: 'case', row})).join('') + '</section>' : '');
+}
+
+function businessView() {
+  const f = filters.business;
+  const list = seed.business.filter(b => searchable(f.q, b.title, b.context, b.focus, ...b.roles));
+  return head('业务与面试', '从真实业务场景出发，沉淀需求澄清要点与高区分度面试追问。') +
+    '<div class="toolbar"><p class="meta">业务材料核对至 ' + esc(seed.asOf) + '</p>' + searchBox('搜索业务、岗位或关键词', f.q) + '</div>' +
+    '<div class="cards">' + list.map(b =>
+      '<article class="panel biz-card"><div>' + chip(b.roles.join(' / ')) + '</div><h2>' + esc(b.title) + '</h2><p>' + esc(b.context) + '</p>' +
+      command('biz-detail', b.id, '查看澄清要点与面试题', 'link-btn') + '</article>'
+    ).join('') + (list.length ? '' : '<div class="empty">没有匹配的业务场景</div>') + '</div>';
+}
+
+function showBiz(id) {
+  const b = seed.business.find(b => b.id === id);
+  if (!b) return;
+  openDialog(
+    b.title,
+    chip(b.roles.join(' / '), 'green') +
+    '<dl class="detail-grid"><dt>业务依据</dt><dd>' + esc(b.context) + '</dd><dt>对齐用人方</dt><dd>' + esc(b.focus) + '</dd><dt>建议面试题</dt><dd>' + esc(b.question) + '</dd></dl>' +
+    srcLinks(b.sources)
+  );
+}
+
+function uniqueSources() {
+  const out = new Map();
+  for (const s of seed.sources) {
+    let key = s.id;
+    if (s.url) {
+      try {
+        const u = new URL(s.url);
+        u.hash = '';
+        key = u.href;
+      } catch {
+        key = s.url;
+      }
+    }
+    if (!out.has(key)) out.set(key, s);
+  }
+  return Array.from(out.values()).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+}
+
+function sourcesView() {
+  const f = filters.sources;
+  const rows = uniqueSources().filter(s => searchable(f.q, s.title, s.date));
+  return head('资料与备份', '管理关联文档索引、导出本地 JSON 备份或重置示例数据。') +
+    '<section class="panel"><div class="split-line"><div><h2>工作台备份与重置</h2><p class="muted compact">所有编辑仅保存在当前浏览器 localStorage，不上传任何服务器。更换浏览器或清理缓存前建议先导出备份。</p></div>' +
+    '<div class="hgap">' + command('export', '', '导出备份', 'btn primary') + command('import', '', '恢复备份') + command('reset-open', '', '重置示例数据', 'btn danger') + '</div></div></section>' +
+    '<section class="panel stack"><div class="toolbar"><h2>关联资料索引</h2>' + searchBox('搜索文档名称或日期', f.q) + '</div>' +
+    '<div class="meta">支持接入飞书、Notion、钉钉、Confluence 或本地知识库链接，当前核对至 ' + esc(seed.asOf) + '。</div>' +
+    rows.map(s =>
+      '<div class="src-line">' +
+      (s.url
+        ? '<a href="' + esc(s.url) + '" target="_blank" rel="noopener noreferrer">' + esc(s.title) + ' ↗</a>'
+        : '<span class="src-title">' + esc(s.title) + '</span>') +
+      '<small>' + esc(s.date || '—') + '</small></div>'
+    ).join('') + (rows.length ? '' : '<p class="empty">没有匹配的资料</p>') + '</section>';
+}
+
+function sourceDetail(id) {
+  const s = seed.sources.find(s => s.id === id);
+  if (!s) return;
+  openDialog(
+    s.title,
+    '<p class="muted compact">来源日期 ' + esc(s.date || '待补充') + '</p>' +
+    (s.note ? '<p class="blockgap">' + esc(s.note) + '</p>' : '') +
+    '<div class="blockgap">' + srcLinks([id]) + '</div>'
+  );
+}
+
+function render() {
+  const info = navPages.find(n => n[0] === page) || navPages[0];
+  document.querySelector('#crumb').textContent = info[1];
+  document.querySelector('#nav').innerHTML = navPages.map(([p, title, icon], i) =>
+    (i === 4 || i === 6 ? '<div class="nav-break" role="presentation"></div>' : '') +
+    '<button class="nav-btn ' + (p === page ? 'active' : '') + '" data-cmd="nav" data-id="' + p + '" ' + (p === page ? 'aria-current="page"' : '') + '><span class="ico" aria-hidden="true">' + icon + '</span>' + title + '</button>'
+  ).join('');
+  const views = {home: homeView, roles: rolesView, cases: casesView, actions: actionsView, business: businessView, report: reportView, sources: sourcesView};
+  document.querySelector('#view').innerHTML = (storageError ? '<p class="note">' + esc(storageError) + '</p>' : '') + views[page]();
+}
+
+function navigate(id, writeHash = true) {
+  if (!navPages.some(n => n[0] === id)) id = 'home';
+  page = id;
+  if (writeHash && location.hash !== '#' + id) history.pushState(null, '', '#' + id);
+  closeDialog();
+  render();
+  window.scrollTo(0, 0);
+}
+
+document.addEventListener('input', ev => {
+  if (!ev.target.matches('[data-search]') || ev.isComposing) return;
+  const pos = ev.target.selectionStart, val = ev.target.value;
+  filters[page].q = val;
+  render();
+  const input = document.querySelector('[data-search]');
+  input.focus();
+  input.setSelectionRange(pos, pos);
+});
+
+document.addEventListener('compositionend', ev => {
+  if (ev.target.matches('[data-search]')) ev.target.dispatchEvent(new Event('input', {bubbles: true}));
+});
+
+document.addEventListener('change', ev => {
+  if (ev.target.id === 'stage-filter') {
+    filters.cases.stage = ev.target.value;
+    render();
+  }
+});
+
+document.addEventListener('click', async ev => {
+  const b = ev.target.closest('[data-cmd]');
+  if (!b) return;
+  const cmd = b.dataset.cmd, id = b.dataset.id;
+  if (recordEvent(cmd, id) || reportEvent(cmd, id)) return;
+  switch (cmd) {
+    case 'nav': navigate(id); break;
+    case 'close': closeDialog(); break;
+    case 'tab': filters[page].tab = id; render(); break;
+    case 'biz-detail': showBiz(id); break;
+    case 'source-detail': sourceDetail(id); break;
+    case 'scope': openDialog('候选人收录范围', '<p>' + esc(seed.scope) + '</p>'); break;
+    case 'export': exportBackup(); break;
+    case 'import': document.querySelector('#upload').click(); break;
+    case 'restore-confirm':
+      if (pendingBackup) {
+        exportBackup();
+        const backup = pendingBackup;
+        if (await saveChange(d => Object.assign(d, structuredClone(backup)), '恢复工作台备份', 'restore', 'backup')) pendingBackup = null;
+      }
+      break;
+    case 'reset-open':
+      openDialog(
+        '重置为示例数据',
+        '<p>此操作将清空当前浏览器中的所有本地编辑记录，恢复到初始示例状态。重置前会自动下载一份当前数据备份。</p>' +
+        '<div class="form-actions"><button class="btn" data-cmd="close">取消</button><button class="btn danger" data-cmd="reset-confirm">备份并重置</button></div>'
+      );
+      break;
+    case 'reset-confirm':
+      exportBackup();
+      await saveChange(d => Object.assign(d, emptyState()), '重置为初始示例数据', 'reset', 'seed');
+      break;
+  }
+});
+
+window.addEventListener('popstate', () => navigate(location.hash.slice(1), false));
+navigate(location.hash.slice(1) || 'home', false);

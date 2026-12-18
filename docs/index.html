@@ -432,7 +432,7 @@ textarea{resize:vertical;line-height:1.6}
      <button class="q-btn" data-cmd="case-new" title="快速登记候选人">＋ 候选人</button>
      <button class="q-btn primary" data-cmd="action-new" title="记录待办跟进">＋ 记跟进</button>
     </div>
-    <span class="edition" title="所有数据仅保存在当前浏览器 localStorage"><i></i>本地优先</span>
+    <span class="edition" id="save-status" title="所有数据仅保存在当前浏览器 localStorage，支持绑定本地文件或打包下载专属版"><i></i><span id="save-status-text">已存本机</span></span>
    </div>
   </header>
   <main id="view" tabindex="-1"></main>
@@ -507,6 +507,101 @@ const emptyState = (industryId = 'tech-ai') => {
 
 let ds = emptyState('tech-ai');
 let storageError = '';
+let linkedFileHandle = null;
+let linkedFileName = '';
+let lastSavedAt = '';
+
+function updateSaveIndicator(msg) {
+  const el = document.querySelector('#save-status-text');
+  if (!el) return;
+  if (msg) { el.textContent = msg; return; }
+  if (linkedFileName) {
+    el.textContent = '已同步 · ' + linkedFileName + (lastSavedAt ? ' (' + lastSavedAt + ')' : '');
+  } else {
+    el.textContent = lastSavedAt ? '已存本机 ' + lastSavedAt : '已自动存本机';
+  }
+}
+
+async function writeLinkedFile(payload) {
+  if (!linkedFileHandle) return;
+  try {
+    const writable = await linkedFileHandle.createWritable();
+    await writable.write(JSON.stringify(payload, null, 2));
+    await writable.close();
+  } catch {
+    linkedFileHandle = null;
+    linkedFileName = '';
+    updateSaveIndicator('本地文件同步已断开（数据仍保存在浏览器）');
+  }
+}
+
+async function bindLocalSyncFile(mode = 'save') {
+  if (typeof window.showSaveFilePicker !== 'function' && typeof window.showOpenFilePicker !== 'function') {
+    notify('当前浏览器不支持直接绑定磁盘文件，请使用新版 Chrome / Edge，或使用「导出 JSON / 下载专属 HTML」。');
+    return;
+  }
+  try {
+    const ws = currentWorkspace();
+    let handle;
+    if (mode === 'open' && window.showOpenFilePicker) {
+      [handle] = await window.showOpenFilePicker({
+        types: [{description: '招聘工作台数据文件 (JSON)', accept: {'application/json': ['.json']}}]
+      });
+      const file = await handle.getFile();
+      const decoded = JSON.parse(await file.text());
+      const incoming = decoded?.state || decoded;
+      if (!validState(incoming)) throw Error('文件内容不是有效的工作台数据。');
+      linkedFileHandle = handle;
+      linkedFileName = handle.name;
+      await saveChange(d => Object.assign(d, structuredClone(incoming)), '从本地文件载入并绑定同步：' + handle.name, 'restore', 'file-sync');
+    } else {
+      handle = await window.showSaveFilePicker({
+        suggestedName: (ws.org || '我的招聘BP') + '_工作台数据.json',
+        types: [{description: '招聘工作台数据文件 (JSON)', accept: {'application/json': ['.json']}}]
+      });
+      linkedFileHandle = handle;
+      linkedFileName = handle.name;
+      await writeLinkedFile({format: STORE, exportedAt: new Date().toISOString(), state: ds});
+      lastSavedAt = new Date().toTimeString().slice(0, 5);
+      updateSaveIndicator();
+      notify('已绑定本地文件「' + handle.name + '」，后续每次修改将自动同步写入磁盘！');
+    }
+  } catch (e) {
+    if (e?.name !== 'AbortError') notify('绑定失败：' + (e.message || '请重试'));
+  }
+}
+
+function exportStandaloneHtml() {
+  try {
+    const pack = activePack();
+    const ws = currentWorkspace();
+    const customSeed = {
+      workspace: ws,
+      asOf: pack.asOf || day(),
+      roles: ds.roles,
+      business: pack.business || [],
+      cases: ds.cases,
+      actions: ds.actions,
+      stats: pack.stats || [],
+      scope: pack.scope || '',
+      initialChecks: ds.checks || {},
+      sources: pack.sources || [],
+      presets: seed.presets || {}
+    };
+    const clone = document.documentElement.cloneNode(true);
+    const seedEl = clone.querySelector('#seed');
+    if (seedEl) seedEl.textContent = JSON.stringify(customSeed).replace(/</g, '\\u003c');
+    const viewEl = clone.querySelector('#view');
+    if (viewEl) viewEl.innerHTML = '';
+    const dlgEl = clone.querySelector('#dialog-body');
+    if (dlgEl) dlgEl.innerHTML = '';
+    const html = '<!doctype html>\n' + clone.outerHTML;
+    downloadFile((ws.org || '我的') + '_招聘BP工作台_' + day() + '.html', html, 'text/html;charset=utf-8');
+    notify('已打包生成你的专属离线工作台 (.html)，双击即可在任何电脑打开使用！');
+  } catch (e) {
+    notify('打包失败：' + (e.message || '请重试'));
+  }
+}
 
 function syncChrome() {
   const ws = currentWorkspace();
@@ -561,11 +656,14 @@ function validState(v) {
     const texts = ['track', 'stage', 'status', 'asOf', 'due', 'scope', 'priority', 'focus', 'role', 'notes', 'reason', 'owner', 'next', 'linkedRoleId', 'localEvidence'];
     if (v[key].some(r => texts.some(k => r[k] != null && typeof r[k] !== 'string'))) return false;
     const ids = new Set(v[key].map(r => r.id));
-    if (ids.size !== v[key].length || pack[key].some(r => !ids.has(r.id))) return false;
+    if (ids.size !== v[key].length) return false;
+    if (!v.cleanSlate && pack[key].some(r => !ids.has(r.id))) return false;
   }
-  for (const role of pack.roles.filter(r => r.key)) {
-    const row = v.roles.find(r => r.id === role.id);
-    if (!row || row.key !== role.key || row.target !== role.target || v.roles.filter(r => r.key === role.key).length !== 1) return false;
+  if (!v.cleanSlate) {
+    for (const role of pack.roles.filter(r => r.key)) {
+      const row = v.roles.find(r => r.id === role.id);
+      if (!row || row.key !== role.key || row.target !== role.target || v.roles.filter(r => r.key === role.key).length !== 1) return false;
+    }
   }
   for (const [key, r] of Object.entries(v.checks)) {
     if (!pack.roles.some(role => role.key === key) || !plain(r) || typeof r.evidence !== 'string' ||
@@ -659,8 +757,11 @@ async function saveChange(mutator, summary, type, id) {
       localStorage.setItem(STORE, JSON.stringify(draft));
       ds = draft;
       storageError = '';
+      lastSavedAt = new Date().toTimeString().slice(0, 5);
+      await writeLinkedFile({format: STORE, exportedAt: new Date().toISOString(), state: draft});
       closeDialog();
       syncChrome();
+      updateSaveIndicator();
       render();
       notify(type === 'reset' ? '已重置为示例数据' : type === 'switch-industry' ? summary : '已保存到本机');
       return true;
@@ -1082,8 +1183,18 @@ function homeView() {
     (pack.stats || []).map(s => '<div><span class="meta">' + esc(s.period) + '</span><div><strong>' + esc(s.value) + '</strong> ' + esc(s.unit) + ' · ' + esc(s.title) + '</div><p>' + esc(s.detail) + '</p>' +
       (s.sources?.[0] ? command('source-detail', s.sources[0], '复盘依据', 'link-btn') : '') + '</div>').join('') + '</div></section>';
 
+  const isCleanFresh = ds.history.length === 0 && !ds.customWorkspace?.org;
+  const welcomeBanner = isCleanFresh
+    ? '<section class="info-line split-line" style="margin:0 0 14px"><div><strong>👋 首次使用？</strong> 当前展示的是脱敏示例数据。你可以直接点击右侧开启属于你的真实招聘台账，所有修改自动记忆在本机，支持绑定本地文件或打包下载专属离线版。</div><div class="hgap">' +
+      command('start-clean-open', '', '✨ 清空示例，开启我的工作台', 'btn primary sm') +
+      command('sync-bind-save', '', '💾 绑定本地同步文件', 'btn sm') +
+      command('export-html', '', '⬇ 下载专属离线版', 'btn sm') +
+      '</div></section>'
+    : '';
+
   const subTitle = (ws.subtitle || '产研招聘跟进与交付记录') + '　/　资料核至 ' + esc(pack.asOf);
   return head(ws.productName || '招聘 BP 工作台', subTitle, command('nav', 'lifecycle', '✦ 进入全流程招聘引擎', 'btn primary')) +
+    welcomeBanner +
     hero + slaStrip + funnel +
     '<div class="overview-grid">' +
       pane('优先跟进', command('nav', 'actions', '全部 ' + queue.length + ' 件', 'link-btn'), queue.slice(0, 4).map(followUpItem).join('') || '<p class="empty">当前事项均已完成</p>') +
@@ -1795,7 +1906,34 @@ function syncLifecycleIndustry(indId) {
   if (ind) loadTemplateIntoState(ind.id, ind.roleTemplates?.[0]?.id);
 }
 
+const LC_STORE = STORE + '.lifecycle.v1';
+
+function saveLcState() {
+  try {
+    const copy = structuredClone(lcState);
+    // Keep batch text compact in localStorage
+    if (Array.isArray(copy.screen?.batch) && copy.screen.batch.length > 5) {
+      copy.screen.batch = copy.screen.batch.slice(0, 5);
+    }
+    localStorage.setItem(LC_STORE, JSON.stringify(copy));
+  } catch {}
+}
+
+function restoreLcState() {
+  try {
+    const raw = localStorage.getItem(LC_STORE);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return false;
+    Object.assign(lcState, parsed);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 loadTemplateIntoState(lcState.industryId, '');
+restoreLcState();
 
 // Real-time local JD compliance & conversion auditor
 function auditJd(text, track) {
@@ -2196,6 +2334,7 @@ function setNested(obj, pathStr, val) {
   let cur = obj;
   for (let i = 0; i < parts.length - 1; i++) cur = cur[parts[i]];
   cur[parts.at(-1)] = val;
+  saveLcState();
 }
 
 function refreshLifecycleAside() {
@@ -2461,11 +2600,13 @@ function lifecycleEvent(cmd, id) {
     }
     case 'lc-step':
       lcState.step = id;
+      saveLcState();
       render();
       return true;
     case 'lc-jd-channel':
       lcState.channel = id;
       lcState.jdDraft = buildJdDraft(ind, role, id, lcState.track);
+      saveLcState();
       render();
       return true;
     case 'lc-copy-intake-brief': {
@@ -2841,6 +2982,7 @@ async function handleResumeFiles(fileList) {
     riskScore: top.riskScore,
     batch: results
   };
+  saveLcState();
   render();
   notify(results.length > 1 ? '已批量解析 ' + results.length + ' 份简历' : '已载入简历：' + top.fileName);
 }
@@ -3030,8 +3172,10 @@ function sourcesView() {
     '<div class="ind-grid">' + industries.map(ind =>
       '<button class="ind-card ' + ((ds.activeIndustry || 'tech-ai') === ind.id ? 'active' : '') + '" data-cmd="workspace-industry" data-id="' + esc(ind.id) + '"><strong>' + esc(ind.name) + '</strong><small>' + esc(ind.tagline) + '</small></button>'
     ).join('') + '</div></section>' +
-    '<section class="panel stack"><div class="split-line"><div><h2>工作台备份与重置</h2><p class="muted compact">所有编辑仅保存在当前浏览器 localStorage，不上传任何服务器。更换浏览器或清理缓存前建议先导出备份。</p></div>' +
-    '<div class="hgap">' + command('export', '', '导出 JSON 备份', 'btn primary') + command('import', '', '恢复 JSON 备份') + command('csv-export', '', '导出候选人 CSV') + command('reset-open', '', '重置当前行业示例', 'btn danger') + '</div></div></section>' +
+    '<section class="panel stack"><div class="split-line"><div><h2>跨电脑同步与专属离线版（强烈推荐）</h2><p class="muted compact">不想数据只留在当前浏览器？你可以<strong>① 绑定本机/网盘 JSON 文件</strong>实现每次修改自动落盘；或<strong>② 打包下载专属 .html</strong>，把你的全部数据封进一个文件随身带走。</p></div>' +
+    '<div class="hgap">' + command('sync-bind-save', '', linkedFileName ? '已绑定：' + linkedFileName : '💾 绑定本地同步文件', 'btn primary') + command('sync-bind-open', '', '📂 从本地文件载入并同步') + command('export-html', '', '⬇ 打包下载专属离线版 (.html)') + '</div></div></section>' +
+    '<section class="panel stack"><div class="split-line"><div><h2>工作台备份与重置</h2><p class="muted compact">所有编辑实时保存在当前浏览器 localStorage，刷新不会丢失。更换设备或清理缓存前建议先导出备份。</p></div>' +
+    '<div class="hgap">' + command('export', '', '导出 JSON 备份', 'btn') + command('import', '', '恢复 JSON 备份') + command('csv-export', '', '导出候选人 CSV') + command('start-clean-open', '', '✨ 清空示例从零开始') + command('reset-open', '', '重置当前行业示例', 'btn danger') + '</div></div></section>' +
     '<section class="panel stack"><div class="toolbar"><h2>关联资料索引</h2>' + searchBox('搜索文档名称或日期', f.q) + '</div>' +
     '<div class="meta">支持接入飞书、Notion、钉钉、Confluence 或本地知识库链接，当前核对至 ' + esc(pack.asOf) + '。</div>' +
     rows.map(s =>
@@ -3133,6 +3277,49 @@ document.addEventListener('click', async ev => {
     case 'csv-export': exportCasesCsv(); break;
     case 'csv-template': downloadCsvTemplate(); break;
     case 'csv-import': document.querySelector('#csv-upload').click(); break;
+    case 'sync-bind-save': void bindLocalSyncFile('save'); break;
+    case 'sync-bind-open': void bindLocalSyncFile('open'); break;
+    case 'export-html': exportStandaloneHtml(); break;
+    case 'start-clean-open': {
+      const ws = currentWorkspace();
+      openDialog(
+        '清空示例数据，开启你的真实招聘工作台',
+        '<p class="muted compact">将清空示例候选人、示例岗位与示例待办，为你初始化一个干净的真实工作台，所有新增数据都会自动记忆在本机。</p>' +
+        '<form id="clean-start-form" class="blockgap"><div class="form-grid">' +
+        '<label class="field"><span>你的公司 / 团队名称 *</span><input name="org" required maxlength="30" placeholder="例如：XX 科技有限公司"></label>' +
+        '<label class="field"><span>你的姓名 / 昵称 *</span><input name="ownerName" required maxlength="20" placeholder="例如：张敏"></label>' +
+        '<label class="field"><span>你的角色头衔</span><input name="ownerRole" value="' + esc(ws.ownerRole || '招聘 BP') + '"></label>' +
+        '<label class="field"><span>当前招聘周期结束日</span><input name="periodEnd" type="date" value="' + esc(ws.period?.end || '2026-12-31') + '"></label>' +
+        '</div><div class="form-actions"><button type="button" class="btn" data-cmd="close">取消</button><button type="submit" class="btn primary">清空示例并开始使用</button></div></form>'
+      );
+      document.querySelector('#clean-start-form')?.addEventListener('submit', async ev => {
+        ev.preventDefault();
+        const fd = new FormData(ev.target);
+        const org = String(fd.get('org') || '').trim();
+        const ownerName = String(fd.get('ownerName') || '').trim();
+        const ownerRole = String(fd.get('ownerRole') || '').trim() || '招聘 BP';
+        const periodEnd = String(fd.get('periodEnd') || '2026-12-31');
+        reportWeek = '';
+        await saveChange(draft => {
+          draft.cleanSlate = true;
+          draft.roles = [];
+          draft.cases = [];
+          draft.actions = [];
+          draft.checks = {};
+          draft.history = [];
+          draft.customWorkspace = {
+            org,
+            ownerName,
+            ownerRole,
+            subtitle: org + ' · 招聘全流程跟进与交付工作台',
+            periodStart: day(),
+            periodEnd
+          };
+        }, '初始化个人真实招聘工作台', 'reset', 'clean-slate');
+        notify('已为你清空示例并初始化「' + org + '」工作台！');
+      });
+      break;
+    }
     case 'workspace-settings': openWorkspaceSettings(); break;
     case 'biz-detail': showBiz(id); break;
     case 'source-detail': sourceDetail(id); break;
@@ -3180,6 +3367,7 @@ document.addEventListener('click', async ev => {
 
 window.addEventListener('popstate', () => navigate(location.hash.slice(1), false));
 syncChrome();
+updateSaveIndicator();
 navigate(location.hash.slice(1) || 'home', false);
 </script>
 </body>

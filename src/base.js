@@ -61,6 +61,101 @@ const emptyState = (industryId = 'tech-ai') => {
 
 let ds = emptyState('tech-ai');
 let storageError = '';
+let linkedFileHandle = null;
+let linkedFileName = '';
+let lastSavedAt = '';
+
+function updateSaveIndicator(msg) {
+  const el = document.querySelector('#save-status-text');
+  if (!el) return;
+  if (msg) { el.textContent = msg; return; }
+  if (linkedFileName) {
+    el.textContent = '已同步 · ' + linkedFileName + (lastSavedAt ? ' (' + lastSavedAt + ')' : '');
+  } else {
+    el.textContent = lastSavedAt ? '已存本机 ' + lastSavedAt : '已自动存本机';
+  }
+}
+
+async function writeLinkedFile(payload) {
+  if (!linkedFileHandle) return;
+  try {
+    const writable = await linkedFileHandle.createWritable();
+    await writable.write(JSON.stringify(payload, null, 2));
+    await writable.close();
+  } catch {
+    linkedFileHandle = null;
+    linkedFileName = '';
+    updateSaveIndicator('本地文件同步已断开（数据仍保存在浏览器）');
+  }
+}
+
+async function bindLocalSyncFile(mode = 'save') {
+  if (typeof window.showSaveFilePicker !== 'function' && typeof window.showOpenFilePicker !== 'function') {
+    notify('当前浏览器不支持直接绑定磁盘文件，请使用新版 Chrome / Edge，或使用「导出 JSON / 下载专属 HTML」。');
+    return;
+  }
+  try {
+    const ws = currentWorkspace();
+    let handle;
+    if (mode === 'open' && window.showOpenFilePicker) {
+      [handle] = await window.showOpenFilePicker({
+        types: [{description: '招聘工作台数据文件 (JSON)', accept: {'application/json': ['.json']}}]
+      });
+      const file = await handle.getFile();
+      const decoded = JSON.parse(await file.text());
+      const incoming = decoded?.state || decoded;
+      if (!validState(incoming)) throw Error('文件内容不是有效的工作台数据。');
+      linkedFileHandle = handle;
+      linkedFileName = handle.name;
+      await saveChange(d => Object.assign(d, structuredClone(incoming)), '从本地文件载入并绑定同步：' + handle.name, 'restore', 'file-sync');
+    } else {
+      handle = await window.showSaveFilePicker({
+        suggestedName: (ws.org || '我的招聘BP') + '_工作台数据.json',
+        types: [{description: '招聘工作台数据文件 (JSON)', accept: {'application/json': ['.json']}}]
+      });
+      linkedFileHandle = handle;
+      linkedFileName = handle.name;
+      await writeLinkedFile({format: STORE, exportedAt: new Date().toISOString(), state: ds});
+      lastSavedAt = new Date().toTimeString().slice(0, 5);
+      updateSaveIndicator();
+      notify('已绑定本地文件「' + handle.name + '」，后续每次修改将自动同步写入磁盘！');
+    }
+  } catch (e) {
+    if (e?.name !== 'AbortError') notify('绑定失败：' + (e.message || '请重试'));
+  }
+}
+
+function exportStandaloneHtml() {
+  try {
+    const pack = activePack();
+    const ws = currentWorkspace();
+    const customSeed = {
+      workspace: ws,
+      asOf: pack.asOf || day(),
+      roles: ds.roles,
+      business: pack.business || [],
+      cases: ds.cases,
+      actions: ds.actions,
+      stats: pack.stats || [],
+      scope: pack.scope || '',
+      initialChecks: ds.checks || {},
+      sources: pack.sources || [],
+      presets: seed.presets || {}
+    };
+    const clone = document.documentElement.cloneNode(true);
+    const seedEl = clone.querySelector('#seed');
+    if (seedEl) seedEl.textContent = JSON.stringify(customSeed).replace(/</g, '\\u003c');
+    const viewEl = clone.querySelector('#view');
+    if (viewEl) viewEl.innerHTML = '';
+    const dlgEl = clone.querySelector('#dialog-body');
+    if (dlgEl) dlgEl.innerHTML = '';
+    const html = '<!doctype html>\n' + clone.outerHTML;
+    downloadFile((ws.org || '我的') + '_招聘BP工作台_' + day() + '.html', html, 'text/html;charset=utf-8');
+    notify('已打包生成你的专属离线工作台 (.html)，双击即可在任何电脑打开使用！');
+  } catch (e) {
+    notify('打包失败：' + (e.message || '请重试'));
+  }
+}
 
 function syncChrome() {
   const ws = currentWorkspace();
@@ -115,11 +210,14 @@ function validState(v) {
     const texts = ['track', 'stage', 'status', 'asOf', 'due', 'scope', 'priority', 'focus', 'role', 'notes', 'reason', 'owner', 'next', 'linkedRoleId', 'localEvidence'];
     if (v[key].some(r => texts.some(k => r[k] != null && typeof r[k] !== 'string'))) return false;
     const ids = new Set(v[key].map(r => r.id));
-    if (ids.size !== v[key].length || pack[key].some(r => !ids.has(r.id))) return false;
+    if (ids.size !== v[key].length) return false;
+    if (!v.cleanSlate && pack[key].some(r => !ids.has(r.id))) return false;
   }
-  for (const role of pack.roles.filter(r => r.key)) {
-    const row = v.roles.find(r => r.id === role.id);
-    if (!row || row.key !== role.key || row.target !== role.target || v.roles.filter(r => r.key === role.key).length !== 1) return false;
+  if (!v.cleanSlate) {
+    for (const role of pack.roles.filter(r => r.key)) {
+      const row = v.roles.find(r => r.id === role.id);
+      if (!row || row.key !== role.key || row.target !== role.target || v.roles.filter(r => r.key === role.key).length !== 1) return false;
+    }
   }
   for (const [key, r] of Object.entries(v.checks)) {
     if (!pack.roles.some(role => role.key === key) || !plain(r) || typeof r.evidence !== 'string' ||
@@ -213,8 +311,11 @@ async function saveChange(mutator, summary, type, id) {
       localStorage.setItem(STORE, JSON.stringify(draft));
       ds = draft;
       storageError = '';
+      lastSavedAt = new Date().toTimeString().slice(0, 5);
+      await writeLinkedFile({format: STORE, exportedAt: new Date().toISOString(), state: draft});
       closeDialog();
       syncChrome();
+      updateSaveIndicator();
       render();
       notify(type === 'reset' ? '已重置为示例数据' : type === 'switch-industry' ? summary : '已保存到本机');
       return true;
@@ -636,8 +737,18 @@ function homeView() {
     (pack.stats || []).map(s => '<div><span class="meta">' + esc(s.period) + '</span><div><strong>' + esc(s.value) + '</strong> ' + esc(s.unit) + ' · ' + esc(s.title) + '</div><p>' + esc(s.detail) + '</p>' +
       (s.sources?.[0] ? command('source-detail', s.sources[0], '复盘依据', 'link-btn') : '') + '</div>').join('') + '</div></section>';
 
+  const isCleanFresh = ds.history.length === 0 && !ds.customWorkspace?.org;
+  const welcomeBanner = isCleanFresh
+    ? '<section class="info-line split-line" style="margin:0 0 14px"><div><strong>👋 首次使用？</strong> 当前展示的是脱敏示例数据。你可以直接点击右侧开启属于你的真实招聘台账，所有修改自动记忆在本机，支持绑定本地文件或打包下载专属离线版。</div><div class="hgap">' +
+      command('start-clean-open', '', '✨ 清空示例，开启我的工作台', 'btn primary sm') +
+      command('sync-bind-save', '', '💾 绑定本地同步文件', 'btn sm') +
+      command('export-html', '', '⬇ 下载专属离线版', 'btn sm') +
+      '</div></section>'
+    : '';
+
   const subTitle = (ws.subtitle || '产研招聘跟进与交付记录') + '　/　资料核至 ' + esc(pack.asOf);
   return head(ws.productName || '招聘 BP 工作台', subTitle, command('nav', 'lifecycle', '✦ 进入全流程招聘引擎', 'btn primary')) +
+    welcomeBanner +
     hero + slaStrip + funnel +
     '<div class="overview-grid">' +
       pane('优先跟进', command('nav', 'actions', '全部 ' + queue.length + ' 件', 'link-btn'), queue.slice(0, 4).map(followUpItem).join('') || '<p class="empty">当前事项均已完成</p>') +

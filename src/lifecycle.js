@@ -143,7 +143,34 @@ function syncLifecycleIndustry(indId) {
   if (ind) loadTemplateIntoState(ind.id, ind.roleTemplates?.[0]?.id);
 }
 
+const LC_STORE = STORE + '.lifecycle.v1';
+
+function saveLcState() {
+  try {
+    const copy = structuredClone(lcState);
+    // Keep batch text compact in localStorage
+    if (Array.isArray(copy.screen?.batch) && copy.screen.batch.length > 5) {
+      copy.screen.batch = copy.screen.batch.slice(0, 5);
+    }
+    localStorage.setItem(LC_STORE, JSON.stringify(copy));
+  } catch {}
+}
+
+function restoreLcState() {
+  try {
+    const raw = localStorage.getItem(LC_STORE);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return false;
+    Object.assign(lcState, parsed);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 loadTemplateIntoState(lcState.industryId, '');
+restoreLcState();
 
 // Real-time local JD compliance & conversion auditor
 function auditJd(text, track) {
@@ -544,6 +571,7 @@ function setNested(obj, pathStr, val) {
   let cur = obj;
   for (let i = 0; i < parts.length - 1; i++) cur = cur[parts[i]];
   cur[parts.at(-1)] = val;
+  saveLcState();
 }
 
 function refreshLifecycleAside() {
@@ -809,11 +837,13 @@ function lifecycleEvent(cmd, id) {
     }
     case 'lc-step':
       lcState.step = id;
+      saveLcState();
       render();
       return true;
     case 'lc-jd-channel':
       lcState.channel = id;
       lcState.jdDraft = buildJdDraft(ind, role, id, lcState.track);
+      saveLcState();
       render();
       return true;
     case 'lc-copy-intake-brief': {
@@ -1189,6 +1219,7 @@ async function handleResumeFiles(fileList) {
     riskScore: top.riskScore,
     batch: results
   };
+  saveLcState();
   render();
   notify(results.length > 1 ? '已批量解析 ' + results.length + ' 份简历' : '已载入简历：' + top.fileName);
 }

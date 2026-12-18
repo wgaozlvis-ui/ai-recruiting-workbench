@@ -159,8 +159,10 @@ function sourcesView() {
     '<div class="ind-grid">' + industries.map(ind =>
       '<button class="ind-card ' + ((ds.activeIndustry || 'tech-ai') === ind.id ? 'active' : '') + '" data-cmd="workspace-industry" data-id="' + esc(ind.id) + '"><strong>' + esc(ind.name) + '</strong><small>' + esc(ind.tagline) + '</small></button>'
     ).join('') + '</div></section>' +
-    '<section class="panel stack"><div class="split-line"><div><h2>工作台备份与重置</h2><p class="muted compact">所有编辑仅保存在当前浏览器 localStorage，不上传任何服务器。更换浏览器或清理缓存前建议先导出备份。</p></div>' +
-    '<div class="hgap">' + command('export', '', '导出 JSON 备份', 'btn primary') + command('import', '', '恢复 JSON 备份') + command('csv-export', '', '导出候选人 CSV') + command('reset-open', '', '重置当前行业示例', 'btn danger') + '</div></div></section>' +
+    '<section class="panel stack"><div class="split-line"><div><h2>跨电脑同步与专属离线版（强烈推荐）</h2><p class="muted compact">不想数据只留在当前浏览器？你可以<strong>① 绑定本机/网盘 JSON 文件</strong>实现每次修改自动落盘；或<strong>② 打包下载专属 .html</strong>，把你的全部数据封进一个文件随身带走。</p></div>' +
+    '<div class="hgap">' + command('sync-bind-save', '', linkedFileName ? '已绑定：' + linkedFileName : '💾 绑定本地同步文件', 'btn primary') + command('sync-bind-open', '', '📂 从本地文件载入并同步') + command('export-html', '', '⬇ 打包下载专属离线版 (.html)') + '</div></div></section>' +
+    '<section class="panel stack"><div class="split-line"><div><h2>工作台备份与重置</h2><p class="muted compact">所有编辑实时保存在当前浏览器 localStorage，刷新不会丢失。更换设备或清理缓存前建议先导出备份。</p></div>' +
+    '<div class="hgap">' + command('export', '', '导出 JSON 备份', 'btn') + command('import', '', '恢复 JSON 备份') + command('csv-export', '', '导出候选人 CSV') + command('start-clean-open', '', '✨ 清空示例从零开始') + command('reset-open', '', '重置当前行业示例', 'btn danger') + '</div></div></section>' +
     '<section class="panel stack"><div class="toolbar"><h2>关联资料索引</h2>' + searchBox('搜索文档名称或日期', f.q) + '</div>' +
     '<div class="meta">支持接入飞书、Notion、钉钉、Confluence 或本地知识库链接，当前核对至 ' + esc(pack.asOf) + '。</div>' +
     rows.map(s =>
@@ -262,6 +264,49 @@ document.addEventListener('click', async ev => {
     case 'csv-export': exportCasesCsv(); break;
     case 'csv-template': downloadCsvTemplate(); break;
     case 'csv-import': document.querySelector('#csv-upload').click(); break;
+    case 'sync-bind-save': void bindLocalSyncFile('save'); break;
+    case 'sync-bind-open': void bindLocalSyncFile('open'); break;
+    case 'export-html': exportStandaloneHtml(); break;
+    case 'start-clean-open': {
+      const ws = currentWorkspace();
+      openDialog(
+        '清空示例数据，开启你的真实招聘工作台',
+        '<p class="muted compact">将清空示例候选人、示例岗位与示例待办，为你初始化一个干净的真实工作台，所有新增数据都会自动记忆在本机。</p>' +
+        '<form id="clean-start-form" class="blockgap"><div class="form-grid">' +
+        '<label class="field"><span>你的公司 / 团队名称 *</span><input name="org" required maxlength="30" placeholder="例如：XX 科技有限公司"></label>' +
+        '<label class="field"><span>你的姓名 / 昵称 *</span><input name="ownerName" required maxlength="20" placeholder="例如：张敏"></label>' +
+        '<label class="field"><span>你的角色头衔</span><input name="ownerRole" value="' + esc(ws.ownerRole || '招聘 BP') + '"></label>' +
+        '<label class="field"><span>当前招聘周期结束日</span><input name="periodEnd" type="date" value="' + esc(ws.period?.end || '2026-12-31') + '"></label>' +
+        '</div><div class="form-actions"><button type="button" class="btn" data-cmd="close">取消</button><button type="submit" class="btn primary">清空示例并开始使用</button></div></form>'
+      );
+      document.querySelector('#clean-start-form')?.addEventListener('submit', async ev => {
+        ev.preventDefault();
+        const fd = new FormData(ev.target);
+        const org = String(fd.get('org') || '').trim();
+        const ownerName = String(fd.get('ownerName') || '').trim();
+        const ownerRole = String(fd.get('ownerRole') || '').trim() || '招聘 BP';
+        const periodEnd = String(fd.get('periodEnd') || '2026-12-31');
+        reportWeek = '';
+        await saveChange(draft => {
+          draft.cleanSlate = true;
+          draft.roles = [];
+          draft.cases = [];
+          draft.actions = [];
+          draft.checks = {};
+          draft.history = [];
+          draft.customWorkspace = {
+            org,
+            ownerName,
+            ownerRole,
+            subtitle: org + ' · 招聘全流程跟进与交付工作台',
+            periodStart: day(),
+            periodEnd
+          };
+        }, '初始化个人真实招聘工作台', 'reset', 'clean-slate');
+        notify('已为你清空示例并初始化「' + org + '」工作台！');
+      });
+      break;
+    }
     case 'workspace-settings': openWorkspaceSettings(); break;
     case 'biz-detail': showBiz(id); break;
     case 'source-detail': sourceDetail(id); break;
@@ -309,4 +354,5 @@ document.addEventListener('click', async ev => {
 
 window.addEventListener('popstate', () => navigate(location.hash.slice(1), false));
 syncChrome();
+updateSaveIndicator();
 navigate(location.hash.slice(1) || 'home', false);

@@ -176,7 +176,16 @@ function findBrowserExecutable() {
     await dialogSubmit();
     assert.equal(await pg.locator('#brand-org').innerText(), '自定义测试企业');
 
+    // Verify standalone offline HTML export (TiddlyWiki-style self-contained snapshot)
+    await nav('sources');
+    const htmlWait = pg.waitForEvent('download');
+    await b('export-html').click();
+    const htmlDl = await htmlWait;
+    assert.match(htmlDl.suggestedFilename(), /\.html$/);
+    assert.match(fs.readFileSync(await htmlDl.path(), 'utf8'), /自定义测试企业/);
+
     // Candidate create, reload persistence, edit & audit history
+    await nav('cases');
     await b('case-new').click();
     await fill('name', '测试候选人甲');
     await pg.selectOption('#dialog [name=track]', '校招');
@@ -249,6 +258,15 @@ function findBrowserExecutable() {
     await b('workspace-industry-confirm', 'manufacturing', '#dialog').click();
     await pg.waitForFunction(() => !document.querySelector('#dialog').open);
     assert.match(await pg.locator('#brand-org').innerText(), /精工智造/);
+
+    // Verify clean-slate start for new users
+    await b('start-clean-open').click();
+    await fill('org', '真实启动公司');
+    await fill('ownerName', '陈敏');
+    await dialogSubmit();
+    assert.equal(await pg.locator('#brand-org').innerText(), '真实启动公司');
+    await nav('cases');
+    assert.match(await pg.locator('#view').innerText(), /工作台共 0 人/);
 
     // Mobile horizontal overflow check on all 8 pages
     const mobile = await browser.newContext({viewport: {width: 390, height: 844}, isMobile: true, timezoneId: 'Asia/Shanghai'});

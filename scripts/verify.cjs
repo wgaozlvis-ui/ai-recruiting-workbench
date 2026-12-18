@@ -101,8 +101,14 @@ function findBrowserExecutable() {
       assert.ok((await pg.locator('#view h1').innerText()).length > 0, 'Page heading should render for ' + id);
     }
 
-    // Lifecycle Studio E2E across industries & all 7 steps
+    // Lifecycle Studio E2E across industries, custom role creation & all 7 steps
     await nav('lifecycle');
+    await b('lc-new-role').click();
+    await fill('name', '高级前端架构师');
+    await fill('keywords', 'React, TypeScript, 性能优化');
+    await dialogSubmit();
+    assert.match(await pg.locator('#lc-role').innerText(), /高级前端架构师/);
+
     await b('lc-industry', 'manufacturing').click();
     assert.match(await pg.locator('#view').innerText(), /PIE \/ 制程工艺工程师/);
     await b('lc-step', 'jd').click();

@@ -67,8 +67,14 @@ function getIndustry(id = lcState.industryId) {
   return list.find(i => i.id === id) || list[0];
 }
 
+function getRoleTemplatesForIndustry(ind = getIndustry()) {
+  const base = ind?.roleTemplates || [];
+  const custom = (ds.customTemplates || []).filter(t => t.industryId === ind?.id);
+  return [...base, ...custom];
+}
+
 function getRoleTemplate(ind = getIndustry(), roleId = lcState.roleId) {
-  const roles = ind?.roleTemplates || [];
+  const roles = getRoleTemplatesForIndustry(ind);
   return roles.find(r => r.id === roleId) || roles[0];
 }
 
@@ -231,15 +237,18 @@ function lifecycleView() {
       : command('workspace-industry', ind.id, '将整个工作台切换为「' + ind.shortName + '」示例', 'btn primary')
   );
 
-  const selector = '<section class="panel"><div class="panel-head"><h2>第一步：选择行业与岗位类型</h2><span class="meta">' + industries.length + ' 大真实主流行业 · 内置模板可自由编辑并同步到台账</span></div>' +
+  const roleOptions = getRoleTemplatesForIndustry(ind);
+  const selector = '<section class="panel"><div class="panel-head"><h2>第一步：选择行业与岗位类型</h2><span class="meta">' + industries.length + ' 大真实主流行业 · 支持自定义新增岗位</span></div>' +
     '<div class="ind-grid">' + industries.map(item =>
       '<button class="ind-card ' + (item.id === ind.id ? 'active' : '') + '" data-cmd="lc-industry" data-id="' + esc(item.id) + '">' +
       '<strong>' + esc(item.name) + '</strong><small>' + esc(item.tagline) + '</small></button>'
     ).join('') + '</div>' +
     '<div class="toolbar" style="margin-bottom:0">' +
-    '<label class="hgap"><span class="meta">岗位模板</span><select id="lc-role">' + (ind.roleTemplates || []).map(r =>
-      '<option value="' + esc(r.id) + '"' + (r.id === role.id ? ' selected' : '') + '>' + esc(r.name) + '</option>'
-    ).join('') + '</select></label>' +
+    '<label class="hgap"><span class="meta">岗位模板</span><select id="lc-role">' + roleOptions.map(r =>
+      '<option value="' + esc(r.id) + '"' + (r.id === role.id ? ' selected' : '') + '>' + esc((r.isCustom ? '★ ' : '') + r.name) + '</option>'
+    ).join('') + '<option value="__NEW__">＋ 新增自定义岗位...</option></select></label>' +
+    command('lc-new-role', '', '＋ 新增岗位', 'btn primary') +
+    (role?.isCustom ? command('lc-delete-role', role.id, '删除此自定义岗位', 'btn danger') : '') +
     '<label class="hgap"><span class="meta">招聘类型</span><select id="lc-track">' + ['校社招均可', '校招', '社招'].map(t =>
       '<option value="' + esc(t) + '"' + (t === lcState.track ? ' selected' : '') + '>' + esc(t) + '</option>'
     ).join('') + '</select></label>' +
@@ -567,8 +576,140 @@ function lifecycleInput(ev) {
   return true;
 }
 
+function buildCustomRoleTemplate({name, industryId, track, keywords, goal, first90Days, owner, hc}) {
+  const kwList = (keywords || '').split(/[,，、/\s]+/).map(s => s.trim()).filter(Boolean);
+  const kwStr = kwList.length ? kwList.join('、') : '岗位核心专业能力';
+  const boolTerms = kwList.length ? kwList.slice(0, 5).join(' OR ') : name;
+  return {
+    id: 'custom-role-' + crypto.randomUUID(),
+    industryId,
+    isCustom: true,
+    name,
+    track,
+    intake: {
+      bizGoal: goal || ('承接「' + name + '」核心业务交付，保障团队关键节点按期达成。'),
+      first90Days: first90Days || '第 1 月熟悉业务流程并独立上手常规任务；第 2–3 月独立负责 1 个核心模块并输出可量化成果。',
+      mustHave: [
+        '具备「' + name + '」所需核心技能：' + kwStr,
+        '有完整项目或业务交付经历，能清楚说明个人职责边界与量化结果',
+        '沟通逻辑清晰、自驱务实，能与业务方/上下游高效协同'
+      ],
+      niceToHave: ['有同行业实战经验或结合 AI/自动化工具提效经历'],
+      clarifyQuestions: [
+        '「' + name + '」当前最紧急要接手的具体业务模块或交付目标是什么？',
+        '硬性门槛（' + kwStr + '）中哪几条绝对不能降级，哪几条可入职后培养？',
+        '面试流程共几轮？由谁拍板，能否约定面试后 24 小时内给书面反馈？'
+      ]
+    },
+    jd: {
+      highlights: '核心业务团队直招｜职责清晰、成长空间大｜拒绝空泛套话，看重真实产出',
+      responsibilities: [
+        '负责「' + name + '」核心业务模块的日常推进、方案落地与质量把控；',
+        '围绕 ' + kwStr + ' 开展业务攻坚与流程优化，持续提升关键业务指标；',
+        '与上下游团队紧密协同，沉淀可复用的标准文档、工具或方法论。'
+      ],
+      requirements: [
+        '具备扎实的「' + name + '」专业基础，熟练掌握 ' + kwStr + '；',
+        '有完整可验证的业务或项目交付经验，习惯用数据与事实复盘；',
+        '责任心强、抗压务实，具备良好的跨团队沟通与推进能力。'
+      ],
+      bonus: ['有同行业标杆项目经验，或擅长使用 AI 工具提升工作效率。']
+    },
+    sourcing: {
+      booleanQuery: '(' + name + ') AND (' + boolTerms + ') -外包 -培训',
+      targetCompanies: '同行业标杆企业、同梯队高性价比竞争对手及上下游生态公司',
+      outreach: [
+        '【直给亮点版】你好，看到你在过往经历中有扎实的「' + (kwList[0] || name) + '」实战积累，和我们正在招的「' + name + '」非常契合。这个岗位业务场景真实、团队反馈快（24h 出结果），方便发份简历进一步沟通吗？'
+      ]
+    },
+    interview: [
+      {
+        q: '请结合你最代表性的一段经历，讲清你在「' + (kwList[0] || name) + '」中个人亲手做了哪几步、遇到什么阻力，最后量化结果如何？',
+        dimension: '核心专业深度与个人贡献边界',
+        goodSignal: '主语是“我”，能讲清具体方案选择、踩坑排查过程和前后可验证的数据变化。',
+        redFlag: '全程用“我们团队”，说不清个人动作与实际效果。'
+      },
+      {
+        q: '如果入职后发现业务方需求变化很快、资源又有限，你前 30 天会按什么优先级打开局面？',
+        dimension: '业务适应力与推进节奏',
+        goodSignal: '先快速摸底关键痛点与干系人预期，用最小可行成果建立信任，再逐步优化。',
+        redFlag: '只等待上级手把手指令，缺乏主动拆解问题的意识。'
+      }
+    ],
+    _meta: {owner, hc}
+  };
+}
+
+function openNewRoleTemplateDialog() {
+  const ind = getIndustry();
+  const industries = seed.presets?.industries || [];
+  openDialog(
+    '新增自定义岗位（自动生成全流程模板）',
+    '<p class="muted compact">输入岗位名称与核心关键词后，系统会自动生成对应的需求访谈、JD、布尔搜索、简历筛选词库与面试题，并保存到本机。</p>' +
+    '<form id="lc-new-role-form" class="blockgap"><div class="form-grid">' +
+    '<label class="field"><span>岗位名称 *</span><input name="name" required maxlength="40" placeholder="例如：高级前端工程师 / 海外社媒运营"></label>' +
+    '<label class="field"><span>所属行业</span><select name="industryId">' + industries.map(i => '<option value="' + esc(i.id) + '"' + (i.id === ind.id ? ' selected' : '') + '>' + esc(i.name) + '</option>').join('') + '</select></label>' +
+    '<label class="field"><span>招聘类型</span><select name="track"><option>校社招均可</option><option>校招</option><option>社招</option></select></label>' +
+    '<label class="field"><span>用人对接人</span><input name="owner" placeholder="例如：业务负责人"></label>' +
+    '<label class="field wide"><span>核心技能 / 业务关键词（逗号或空格分隔，用于 JD 与简历匹配）</span><input name="keywords" placeholder="例如：React, TypeScript, 性能优化, 工程化"></label>' +
+    '<label class="field wide"><span>业务痛点 / 招聘目标（可选）</span><textarea name="goal" rows="2" placeholder="例如：支撑新产品前端架构搭建与首屏性能优化"></textarea></label>' +
+    '<label class="field"><span>计划编制人数（HC）</span><input name="hc" type="number" min="1" value="1"></label>' +
+    '<label class="field" style="justify-content:flex-end"><span class="hgap" style="font-weight:500;cursor:pointer"><input type="checkbox" name="syncToRoles" checked style="width:16px;height:16px;accent-color:var(--accent)">同时添加到「岗位需求」台账</span></label>' +
+    '</div><div class="form-actions"><button type="button" class="btn" data-cmd="close">取消</button><button type="submit" class="btn primary">创建并进入全流程</button></div></form>'
+  );
+  const form = document.querySelector('#lc-new-role-form');
+  form.addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const fd = new FormData(form);
+    const name = String(fd.get('name') || '').trim();
+    if (!name) return;
+    const tpl = buildCustomRoleTemplate({
+      name,
+      industryId: String(fd.get('industryId') || ind.id),
+      track: String(fd.get('track') || '校社招均可'),
+      keywords: String(fd.get('keywords') || ''),
+      goal: String(fd.get('goal') || '').trim(),
+      owner: String(fd.get('owner') || '').trim() || '业务负责人',
+      hc: Number(fd.get('hc') || 1)
+    });
+    const syncToRoles = fd.get('syncToRoles') === 'on';
+    const ok = await saveChange(draft => {
+      draft.customTemplates = draft.customTemplates || [];
+      draft.customTemplates.push(tpl);
+      if (syncToRoles) {
+        draft.roles.push({
+          id: 'role-' + crypto.randomUUID(),
+          title: tpl.name,
+          track: tpl.track,
+          scope: '部门需求',
+          status: '寻访中',
+          asOf: day(),
+          owner: tpl._meta.owner,
+          hc: tpl._meta.hc,
+          priority: 'P1 · 自定义新增',
+          focus: tpl.intake.mustHave[0],
+          notes: tpl.intake.bizGoal,
+          sources: [],
+          localUpdatedAt: new Date().toISOString(),
+          localEvidence: '通过全流程招聘引擎「新增岗位」同步创建'
+        });
+      }
+    }, '新增自定义岗位模板 · ' + name, 'role-template', tpl.id);
+    if (ok) {
+      loadTemplateIntoState(tpl.industryId, tpl.id);
+      render();
+      notify('已新增岗位「' + name + '」' + (syncToRoles ? '并同步到岗位需求' : ''));
+    }
+  });
+}
+
 function lifecycleChange(ev) {
   if (ev.target.id === 'lc-role') {
+    if (ev.target.value === '__NEW__') {
+      ev.target.value = lcState.roleId;
+      openNewRoleTemplateDialog();
+      return true;
+    }
     loadTemplateIntoState(lcState.industryId, ev.target.value);
     render();
     return true;
@@ -613,6 +754,23 @@ function lifecycleEvent(cmd, id) {
       loadTemplateIntoState(id, '');
       render();
       return true;
+    case 'lc-new-role':
+      openNewRoleTemplateDialog();
+      return true;
+    case 'lc-delete-role': {
+      const target = (ds.customTemplates || []).find(t => t.id === id);
+      if (!target) return true;
+      void saveChange(draft => {
+        draft.customTemplates = (draft.customTemplates || []).filter(t => t.id !== id);
+      }, '删除自定义岗位模板 · ' + target.name, 'role-template', id).then(ok => {
+        if (ok) {
+          loadTemplateIntoState(ind.id, '');
+          render();
+          notify('已删除自定义岗位「' + target.name + '」');
+        }
+      });
+      return true;
+    }
     case 'lc-reload-tpl':
       loadTemplateIntoState(ind.id, role.id);
       render();

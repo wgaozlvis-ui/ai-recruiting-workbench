@@ -49,6 +49,7 @@ const emptyState = (industryId = 'tech-ai') => {
     version: 1,
     activeIndustry: industryId,
     customWorkspace: {},
+    customTemplates: [],
     revision: 'initial',
     roles: structuredClone(pack.roles),
     cases: structuredClone(pack.cases),
@@ -103,6 +104,7 @@ function plain(v) {
 function validState(v) {
   if (!plain(v) || v.version !== 1 || typeof v.revision !== 'string' || !plain(v.checks) || !Array.isArray(v.history)) return false;
   if (v.customWorkspace != null && !plain(v.customWorkspace)) return false;
+  if (v.customTemplates != null && !Array.isArray(v.customTemplates)) return false;
   const pack = packOf(v.activeIndustry || 'tech-ai');
   const sourceIDs = new Set((pack.sources || []).map(s => s.id));
   for (const [key, name] of [['roles', 'title'], ['cases', 'name'], ['actions', 'title']]) {

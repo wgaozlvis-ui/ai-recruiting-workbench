@@ -1,4 +1,4 @@
-{
+﻿{
   "industries": [
     {
       "id": "tech-ai",
@@ -871,7 +871,7 @@
     "manufacturing": {
       "workspace": {
         "org": "精工智造",
-        "productName": "招聘 BP 工作台",
+        "productName": "HireKit",
         "ownerName": "林辰",
         "ownerAvatar": "林",
         "ownerRole": "制造研发招聘 BP",
@@ -1183,7 +1183,7 @@
     "ecommerce-ops": {
       "workspace": {
         "org": "轻舟消费",
-        "productName": "招聘 BP 工作台",
+        "productName": "HireKit",
         "ownerName": "林辰",
         "ownerAvatar": "林",
         "ownerRole": "增长与内容招聘 BP",
@@ -1397,7 +1397,7 @@
     "corporate-fn": {
       "workspace": {
         "org": "明远集团",
-        "productName": "招聘 BP 工作台",
+        "productName": "HireKit",
         "ownerName": "林辰",
         "ownerAvatar": "林",
         "ownerRole": "职能招聘 BP",
@@ -1577,7 +1577,7 @@
     "biopharma": {
       "workspace": {
         "org": "康泰生物医药",
-        "productName": "招聘 BP 工作台",
+        "productName": "HireKit",
         "ownerName": "林辰",
         "ownerAvatar": "林",
         "ownerRole": "医药研发招聘 BP",
@@ -1784,7 +1784,7 @@
     "finance-b2b": {
       "workspace": {
         "org": "致远企服金科",
-        "productName": "招聘 BP 工作台",
+        "productName": "HireKit",
         "ownerName": "林辰",
         "ownerAvatar": "林",
         "ownerRole": "商业化招聘 BP",

@@ -283,9 +283,9 @@ function exportStandaloneHtml() {
 function syncChrome() {
   const ws = currentWorkspace();
   const ind = (seed.presets?.industries || []).find(i => i.id === (ds.activeIndustry || 'tech-ai'));
-  document.title = [ws.ownerName, ws.productName || '招聘 BP 工作台'].filter(Boolean).join(' · ');
+  document.title = [ws.ownerName, ws.productName || 'HireKit'].filter(Boolean).join(' · ');
   document.querySelector('#brand-org').textContent = ws.org || '团队空间';
-  document.querySelector('#brand-product').textContent = ws.productName || '招聘 BP 工作台';
+  document.querySelector('#brand-product').textContent = ws.productName || 'HireKit';
   document.querySelector('#owner-avatar').textContent = ws.ownerAvatar || (ws.ownerName || 'HR').slice(0, 1);
   document.querySelector('#owner-name').textContent = ws.ownerName || '招聘负责人';
   document.querySelector('#owner-role').textContent = ws.ownerRole || '招聘 BP';

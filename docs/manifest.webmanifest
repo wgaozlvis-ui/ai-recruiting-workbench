@@ -1,0 +1,19 @@
+{
+  "name": "AI 招聘 BP 工作台",
+  "short_name": "招聘工作台",
+  "description": "零依赖全流程多行业招聘 BP 工作台与 13 大 HR AI 技能套件",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f6f8fa",
+  "theme_color": "#0f2928",
+  "lang": "zh-CN",
+  "icons": [
+    {
+      "src": "./assets/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

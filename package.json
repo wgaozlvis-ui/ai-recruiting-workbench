@@ -6,6 +6,7 @@
   "license": "MIT",
   "scripts": {
     "build": "node scripts/build.cjs docs/index.html",
+    "desktop": "powershell -NoProfile -ExecutionPolicy Bypass -File desktop/launch-app.ps1",
     "verify": "node scripts/verify.cjs",
     "screenshots": "node scripts/capture-screenshots.cjs",
     "audit:privacy": "node scripts/audit-privacy.cjs",

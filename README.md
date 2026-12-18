@@ -89,6 +89,9 @@
    - **浏览器自动记忆**：所有新增/编辑/全流程草稿自动实时存入 `localStorage`，刷新不丢失；
    - **💾 绑定本地同步文件（Chrome/Edge）**：选定桌面或网盘（OneDrive/坚果云等）里的 `.json` 文件，每次修改自动落盘，轻松跨电脑同步；
    - **⬇ 打包下载专属离线版（`.html`）**：一键把你当前的公司设置、自定义岗位与候选人台账打包进一个独立 `.html` 文件，拷到任何电脑双击即可打开继续工作。
+4. **💻 一键变成电脑桌面端 App**（详见 [`desktop/README.md`](desktop/README.md)）：
+   - **在线安装为桌面 App（PWA）**：用 Edge / Chrome 打开在线页后点击顶部「💻 桌面端」（或地址栏安装图标），即可安装到 Windows/macOS 桌面与开始菜单，独立窗口、无地址栏、断网可用；
+   - **Windows 独立应用窗口**：克隆仓库后运行 `npm run desktop`，或运行 `desktop/install-shortcut.ps1` 直接在桌面生成应用快捷方式。
 
 ### 方式二：二次开发与本地构建（Node.js 18+，零 `npm install` 依赖）
 

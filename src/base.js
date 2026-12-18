@@ -64,6 +64,16 @@ let storageError = '';
 let linkedFileHandle = null;
 let linkedFileName = '';
 let lastSavedAt = '';
+let deferredInstallPrompt = null;
+
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault();
+  deferredInstallPrompt = e;
+});
+
+if (location.protocol.startsWith('http') && 'serviceWorker' in navigator) {
+  navigator.serviceWorker.register('./sw.js').catch(() => {});
+}
 
 function updateSaveIndicator(msg) {
   const el = document.querySelector('#save-status-text');

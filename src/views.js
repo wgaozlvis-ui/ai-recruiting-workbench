@@ -267,6 +267,28 @@ document.addEventListener('click', async ev => {
     case 'sync-bind-save': void bindLocalSyncFile('save'); break;
     case 'sync-bind-open': void bindLocalSyncFile('open'); break;
     case 'export-html': exportStandaloneHtml(); break;
+    case 'install-app': {
+      if (deferredInstallPrompt) {
+        deferredInstallPrompt.prompt();
+        const choice = await deferredInstallPrompt.userChoice.catch(() => null);
+        if (choice?.outcome === 'accepted') {
+          deferredInstallPrompt = null;
+          notify('正在安装桌面应用，稍后可在桌面或开始菜单打开！');
+        }
+        break;
+      }
+      openDialog(
+        '安装为电脑桌面端 App（支持离线使用）',
+        '<p class="muted compact">本工作台已支持 PWA 原生桌面应用模式与 Windows 独立窗口模式，安装后无浏览器地址栏、支持离线打开、数据本地独立保存：</p>' +
+        '<dl class="detail-grid">' +
+        '<dt>方式 1 · 一键安装</dt><dd>在 Edge / Chrome 地址栏右侧点击「安装应用 / 把此站点作为应用安装」图标（或浏览器右上角 ⋮ → 应用 → 将此站点安装为应用），即可生成桌面快捷图标。</dd>' +
+        '<dt>方式 2 · 离线单文件</dt><dd>点击下方「下载专属离线版 (.html)」保存到桌面，双击即可独立使用，不依赖网络。</dd>' +
+        '<dt>方式 3 · Win 独立窗</dt><dd>本地克隆仓库后运行 <code>npm run desktop</code>，或运行 <code>desktop/install-shortcut.ps1</code> 直接在桌面生成应用快捷方式。</dd>' +
+        '</dl>' +
+        '<div class="form-actions"><button class="btn" data-cmd="close">知道了</button><button class="btn primary" data-cmd="export-html">⬇ 下载专属离线版 (.html)</button></div>'
+      );
+      break;
+    }
     case 'start-clean-open': {
       const ws = currentWorkspace();
       openDialog(

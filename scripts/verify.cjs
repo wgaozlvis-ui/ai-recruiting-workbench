@@ -7,6 +7,9 @@ const {pathToFileURL} = require('node:url');
 
 const root = path.resolve(__dirname, '..');
 const outPath = path.join(root, 'docs', 'index.html');
+assert.ok(fs.existsSync(path.join(root, 'docs', 'manifest.webmanifest')), 'PWA manifest must exist');
+assert.ok(fs.existsSync(path.join(root, 'docs', 'sw.js')), 'PWA service worker must exist');
+assert.ok(fs.existsSync(path.join(root, 'docs', 'assets', 'icon.svg')), 'App icon must exist');
 
 // 1. Run build and verify output exists
 const buildStdout = execFileSync(process.execPath, [path.join(__dirname, 'build.cjs'), 'docs/index.html'], {encoding: 'utf8'});

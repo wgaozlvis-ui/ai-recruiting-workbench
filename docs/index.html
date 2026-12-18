@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light">
+<meta name="theme-color" content="#0f2928">
+<link rel="icon" type="image/svg+xml" href="./assets/icon.svg">
+<link rel="manifest" href="./manifest.webmanifest">
 <title>林辰 · 招聘 BP 工作台</title>
 <style>:root{
   --ink:#0f172a;
@@ -431,6 +434,7 @@ textarea{resize:vertical;line-height:1.6}
      <button class="q-btn" data-cmd="lc-jump-screen" title="直接上传 PDF/Word/TXT 简历初筛">📄 传简历</button>
      <button class="q-btn" data-cmd="case-new" title="快速登记候选人">＋ 候选人</button>
      <button class="q-btn primary" data-cmd="action-new" title="记录待办跟进">＋ 记跟进</button>
+     <button class="q-btn" data-cmd="install-app" title="安装为电脑桌面端独立 App（支持离线运行）">💻 桌面端</button>
     </div>
     <span class="edition" id="save-status" title="所有数据仅保存在当前浏览器 localStorage，支持绑定本地文件或打包下载专属版"><i></i><span id="save-status-text">已存本机</span></span>
    </div>
@@ -510,6 +514,16 @@ let storageError = '';
 let linkedFileHandle = null;
 let linkedFileName = '';
 let lastSavedAt = '';
+let deferredInstallPrompt = null;
+
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault();
+  deferredInstallPrompt = e;
+});
+
+if (location.protocol.startsWith('http') && 'serviceWorker' in navigator) {
+  navigator.serviceWorker.register('./sw.js').catch(() => {});
+}
 
 function updateSaveIndicator(msg) {
   const el = document.querySelector('#save-status-text');
@@ -3449,6 +3463,28 @@ document.addEventListener('click', async ev => {
     case 'sync-bind-save': void bindLocalSyncFile('save'); break;
     case 'sync-bind-open': void bindLocalSyncFile('open'); break;
     case 'export-html': exportStandaloneHtml(); break;
+    case 'install-app': {
+      if (deferredInstallPrompt) {
+        deferredInstallPrompt.prompt();
+        const choice = await deferredInstallPrompt.userChoice.catch(() => null);
+        if (choice?.outcome === 'accepted') {
+          deferredInstallPrompt = null;
+          notify('正在安装桌面应用，稍后可在桌面或开始菜单打开！');
+        }
+        break;
+      }
+      openDialog(
+        '安装为电脑桌面端 App（支持离线使用）',
+        '<p class="muted compact">本工作台已支持 PWA 原生桌面应用模式与 Windows 独立窗口模式，安装后无浏览器地址栏、支持离线打开、数据本地独立保存：</p>' +
+        '<dl class="detail-grid">' +
+        '<dt>方式 1 · 一键安装</dt><dd>在 Edge / Chrome 地址栏右侧点击「安装应用 / 把此站点作为应用安装」图标（或浏览器右上角 ⋮ → 应用 → 将此站点安装为应用），即可生成桌面快捷图标。</dd>' +
+        '<dt>方式 2 · 离线单文件</dt><dd>点击下方「下载专属离线版 (.html)」保存到桌面，双击即可独立使用，不依赖网络。</dd>' +
+        '<dt>方式 3 · Win 独立窗</dt><dd>本地克隆仓库后运行 <code>npm run desktop</code>，或运行 <code>desktop/install-shortcut.ps1</code> 直接在桌面生成应用快捷方式。</dd>' +
+        '</dl>' +
+        '<div class="form-actions"><button class="btn" data-cmd="close">知道了</button><button class="btn primary" data-cmd="export-html">⬇ 下载专属离线版 (.html)</button></div>'
+      );
+      break;
+    }
     case 'start-clean-open': {
       const ws = currentWorkspace();
       openDialog(

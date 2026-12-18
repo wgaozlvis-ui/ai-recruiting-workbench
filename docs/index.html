@@ -2900,21 +2900,75 @@ function lifecycleEvent(cmd, id) {
 }
 
 // --- Zero-dependency local resume parser (.txt / .md / .html / .docx / .pdf) ---
+function withTimeout(promise, ms, fallbackMsg = '解析超时') {
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => setTimeout(() => reject(new Error(fallbackMsg)), ms))
+  ]);
+}
+
 async function inflateBytes(u8, format) {
-  if (typeof DecompressionStream === 'undefined') return null;
+  if (typeof DecompressionStream === 'undefined' || !u8 || !u8.length) return null;
   const ds = new DecompressionStream(format);
+  const readPromise = new Response(ds.readable).arrayBuffer();
   const writer = ds.writable.getWriter();
-  writer.write(u8);
-  writer.close();
-  const buf = await new Response(ds.readable).arrayBuffer();
+  const writePromise = (async () => {
+    try {
+      await writer.write(u8);
+      await writer.close();
+    } catch {}
+  })();
+  const [buf] = await withTimeout(Promise.all([readPromise, writePromise]), 1200, '流解压超时');
   return new Uint8Array(buf);
 }
 
 async function extractDocxText(u8) {
-  // Scan ZIP local file headers or central directory for word/document.xml
   const view = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
-  let pos = 0;
   const dec = new TextDecoder('utf-8');
+
+  // 1. Prefer End-of-Central-Directory (EOCD) for exact compressed sizes (handles WPS/Word data descriptors)
+  let eocdPos = -1;
+  for (let i = u8.length - 22; i >= Math.max(0, u8.length - 65558); i--) {
+    if (view.getUint32(i, true) === 0x06054b50) { eocdPos = i; break; }
+  }
+  const parseDocXml = async (payload, method) => {
+    const rawXml = method === 0 ? payload : method === 8 ? await inflateBytes(payload, 'deflate-raw') : null;
+    if (!rawXml) throw Error('不支持的 DOCX 压缩方式');
+    const xml = dec.decode(rawXml);
+    return xml
+      .replace(/<\/w:p>/g, '\n')
+      .replace(/<w:tab\/>/g, ' ')
+      .replace(/<[^>]+>/g, '')
+      .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'")
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+  };
+
+  if (eocdPos >= 0) {
+    const cdOffset = view.getUint32(eocdPos + 16, true);
+    const cdSize = view.getUint32(eocdPos + 12, true);
+    let p = cdOffset;
+    const end = Math.min(u8.length, cdOffset + cdSize);
+    while (p + 46 <= end && view.getUint32(p, true) === 0x02014b50) {
+      const method = view.getUint16(p + 10, true);
+      const compSize = view.getUint32(p + 20, true);
+      const nameLen = view.getUint16(p + 28, true);
+      const extraLen = view.getUint16(p + 30, true);
+      const commentLen = view.getUint16(p + 32, true);
+      const localOffset = view.getUint32(p + 42, true);
+      const name = dec.decode(u8.subarray(p + 46, p + 46 + nameLen));
+      if (name === 'word/document.xml' && localOffset + 30 < u8.length) {
+        const lNameLen = view.getUint16(localOffset + 26, true);
+        const lExtraLen = view.getUint16(localOffset + 28, true);
+        const dataStart = localOffset + 30 + lNameLen + lExtraLen;
+        return parseDocXml(u8.subarray(dataStart, dataStart + compSize), method);
+      }
+      p += 46 + nameLen + extraLen + commentLen;
+    }
+  }
+
+  // 2. Fallback: scan local headers
+  let pos = 0;
   while (pos + 30 < u8.length) {
     if (view.getUint32(pos, true) !== 0x04034b50) break;
     const method = view.getUint16(pos + 8, true);
@@ -2924,23 +2978,12 @@ async function extractDocxText(u8) {
     const name = dec.decode(u8.subarray(pos + 30, pos + 30 + nameLen));
     const dataStart = pos + 30 + nameLen + extraLen;
     if (compSize === 0 || compSize === 0xffffffff) {
-      // Fallback: find next PK signature if data descriptor is used
       let scan = dataStart;
       while (scan + 4 < u8.length && view.getUint32(scan, true) !== 0x04034b50 && view.getUint32(scan, true) !== 0x02014b50) scan++;
       compSize = scan - dataStart;
     }
-    const payload = u8.subarray(dataStart, dataStart + compSize);
     if (name === 'word/document.xml') {
-      const rawXml = method === 0 ? payload : method === 8 ? await inflateBytes(payload, 'deflate-raw') : null;
-      if (!rawXml) throw Error('不支持的 DOCX 压缩方式');
-      const xml = dec.decode(rawXml);
-      return xml
-        .replace(/<\/w:p>/g, '\n')
-        .replace(/<w:tab\/>/g, ' ')
-        .replace(/<[^>]+>/g, '')
-        .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'")
-        .replace(/\n{3,}/g, '\n\n')
-        .trim();
+      return parseDocXml(u8.subarray(dataStart, dataStart + compSize), method);
     }
     pos = dataStart + compSize;
   }
@@ -2958,7 +3001,8 @@ function extractPdfOperators(content) {
   const chunks = [];
   const tjRe = /\(([^()\\]*(?:\\.[^()\\]*)*)\)\s*Tj|\[((?:[^[\]]|\n)*?)\]\s*TJ/g;
   let m;
-  while ((m = tjRe.exec(content))) {
+  let guard = 0;
+  while ((m = tjRe.exec(content)) && guard++ < 5000) {
     if (m[1] != null) {
       chunks.push(decodePdfLiteral(m[1]));
     } else if (m[2] != null) {
@@ -2975,25 +3019,46 @@ function extractPdfOperators(content) {
 async function extractPdfText(u8) {
   const latin = new TextDecoder('latin1').decode(u8);
   const parts = [];
-  const streamRe = /stream\r?\n([\s\S]*?)\r?\nendstream/g;
-  let m;
-  while ((m = streamRe.exec(latin))) {
-    const start = m.index + m[0].indexOf(m[1]);
-    const slice = u8.subarray(start, start + m[1].length);
+  let pos = 0;
+  let streamCount = 0;
+  while (pos < latin.length && streamCount < 80) {
+    const sIdx = latin.indexOf('stream', pos);
+    if (sIdx < 0) break;
+    let dataStart = sIdx + 6;
+    if (latin[dataStart] === '\r' && latin[dataStart + 1] === '\n') dataStart += 2;
+    else if (latin[dataStart] === '\n') dataStart += 1;
+    else { pos = dataStart; continue; }
+
+    const eIdx = latin.indexOf('endstream', dataStart);
+    if (eIdx < 0) break;
+    let dataEnd = eIdx;
+    if (latin[dataEnd - 1] === '\n') dataEnd--;
+    if (latin[dataEnd - 1] === '\r') dataEnd--;
+
+    pos = eIdx + 9;
+    streamCount++;
+    const len = dataEnd - dataStart;
+    if (len <= 0 || len > 512 * 1024) continue; // Skip empty or giant image/font streams
+
+    const slice = u8.subarray(dataStart, dataEnd);
     let decoded = '';
-    try {
-      const inf = await inflateBytes(slice, 'deflate');
-      if (inf) decoded = new TextDecoder('utf-8', {fatal: false}).decode(inf);
-    } catch {
-      decoded = m[1];
+    // Quick check for zlib header (0x78) before invoking DecompressionStream
+    if (slice[0] === 0x78) {
+      try {
+        const inf = await inflateBytes(slice, 'deflate');
+        if (inf) decoded = new TextDecoder('utf-8', {fatal: false}).decode(inf);
+      } catch {
+        decoded = '';
+      }
+    } else {
+      decoded = latin.slice(dataStart, dataEnd);
     }
     if (decoded && /(BT|Tj|TJ)/.test(decoded)) {
       const txt = extractPdfOperators(decoded);
       if (txt) parts.push(txt);
     }
   }
-  const merged = parts.join('\n').replace(/[^\x20-\x7E\u4E00-\u9FFF\u3000-\u303F\uFF00-\uFFEF\n\r\t]/g, ' ').replace(/\s{3,}/g, '\n').trim();
-  return merged;
+  return parts.join('\n').replace(/[^\x20-\x7E\u4E00-\u9FFF\u3000-\u303F\uFF00-\uFFEF\n\r\t]/g, ' ').replace(/\s{3,}/g, '\n').trim();
 }
 
 function inferCandidateName(fileName, text) {
@@ -3047,11 +3112,12 @@ async function parseResumeFile(file) {
 async function handleResumeFiles(fileList) {
   const files = Array.from(fileList || []).filter(Boolean);
   if (!files.length) return;
+  notify('正在本地解析简历（' + files.length + ' 份）...');
   const role = getRoleTemplate(getIndustry());
   const results = [];
   for (const f of files.slice(0, 15)) {
     try {
-      const parsed = await parseResumeFile(f);
+      const parsed = await withTimeout(parseResumeFile(f), 5000, '文件解析超时，请尝试转换为 .docx / .txt 或直接粘贴正文');
       const candidateName = inferCandidateName(parsed.fileName, parsed.text);
       const scores = estimateScores(parsed.text, role);
       results.push({
@@ -3090,10 +3156,10 @@ async function handleResumeFiles(fileList) {
   notify(results.length > 1 ? '已批量解析 ' + results.length + ' 份简历' : '已载入简历：' + top.fileName);
 }
 
-document.querySelector('#resume-upload')?.addEventListener('change', ev => {
-  const files = ev.target.files;
-  void handleResumeFiles(files);
+document.querySelector('#resume-upload')?.addEventListener('change', async ev => {
+  const files = Array.from(ev.target.files || []);
   ev.target.value = '';
+  if (files.length) await handleResumeFiles(files);
 });
 
 document.addEventListener('dragover', ev => {

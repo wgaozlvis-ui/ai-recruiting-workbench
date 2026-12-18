@@ -95,6 +95,18 @@ function findBrowserExecutable() {
     assert.equal(await pg.locator('[data-lc="screen.candidateName"]').inputValue(), '王明哲');
     assert.match(await pg.locator('.lc-grid > aside').innerText(), /40%/);
 
+    // Also test a compressed PDF stream (FlateDecode) + malformed stream to ensure zero hang
+    const zlib = require('node:zlib');
+    const pdfStream = zlib.deflateSync(Buffer.from('BT (Java MySQL Redis 60% QPS) Tj ET', 'utf8'));
+    const fakePdf = Buffer.concat([
+      Buffer.from('%PDF-1.4\n1 0 obj\n<< /Length ' + pdfStream.length + ' /Filter /FlateDecode >>\nstream\n'),
+      pdfStream,
+      Buffer.from('\nendstream\n2 0 obj\nstream\n\x78\x9c\xff\xff\x00badstream\nendstream\n%%EOF')
+    ]);
+    await pg.locator('#resume-upload').setInputFiles({name: '林远-PDF简历.pdf', mimeType: 'application/pdf', buffer: fakePdf});
+    await pg.waitForFunction(() => document.querySelector('[data-lc="screen.candidateName"]')?.value === '林远');
+    assert.match(await pg.locator('[data-lc="screen.resumeText"]').inputValue(), /Java MySQL Redis/);
+
     // Navigate all 8 pages
     for (const id of ['lifecycle', 'roles', 'cases', 'actions', 'business', 'report', 'sources']) {
       await nav(id);

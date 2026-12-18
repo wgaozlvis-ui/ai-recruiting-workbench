@@ -1,6 +1,6 @@
 ﻿$ErrorActionPreference = 'Stop'
 $desktopDir = [Environment]::GetFolderPath('Desktop')
-$shortcutPath = Join-Path $desktopDir 'AI 招聘 BP 工作台.lnk'
+$shortcutPath = Join-Path $desktopDir 'HireKit.lnk'
 $launchScript = Join-Path $PSScriptRoot 'launch-app.ps1'
 
 $wsh = New-Object -ComObject WScript.Shell
@@ -8,7 +8,7 @@ $sc = $wsh.CreateShortcut($shortcutPath)
 $sc.TargetPath = 'powershell.exe'
 $sc.Arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$launchScript`""
 $sc.WorkingDirectory = Split-Path -Parent $PSScriptRoot
-$sc.Description = 'AI 招聘 BP 工作台（本地优先独立桌面应用）'
+$sc.Description = 'HireKit — 本地优先全流程招聘工作台'
 
 $edgeExe = "$env:ProgramFiles (x86)\Microsoft\Edge\Application\msedge.exe"
 if (-not (Test-Path $edgeExe)) { $edgeExe = "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe" }

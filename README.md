@@ -1,6 +1,6 @@
-# HireKit · 全流程多行业招聘工作台与 13 大 HR AI 技能套件
+﻿# HireKit · 全流程多行业招聘工作台与 13 大 HR AI 技能套件
 
-> **零后端、零依赖、单文件 HTML 本地优先招聘工作台** + **12 个端到端 HR / HRBP Agent Skills**  
+> **零后端、零依赖、单文件 HTML 本地优先 & 云同步招聘工作台** + **13 个端到端 HR / HRBP Agent Skills**  
 > 立足各行业真实招聘痛点，打通 **「需求发掘 → JD 生成与合规自查 → 渠道寻访与沟通急救 → 简历筛选评分 → 业务面试题 → 面试纪要分析 → 终面比选 → 谈薪与劳动法合规 → 30/60/90 天防流失 → 看板/CSV/周报对账」** 完整闭环。
 
 [![Live Demo](https://img.shields.io/badge/Live%20Demo-在线体验-08685d.svg)](https://wgaozlvis-ui.github.io/ai-recruiting-workbench/)
@@ -48,7 +48,7 @@
 
 ## 核心功能一览
 
-### 1. 零依赖本地招聘 BP 工作台（单文件 HTML）
+### 1. HireKit 零依赖招聘工作台（网页 / 桌面端 App）
 - **SLA 风险红灯预警条**：首页与候选人列表自动标出 `反馈超48h`、`高危防鸽（终面/审批/待签 Offer）` 与 `跟进逾期`。
 - **候选人表格 + 看板（Kanban）双视图**：5 阶段漏斗泳道一目了然，支持一键推进阶段并自动写入变更审计历史。
 - **CSV 批量导入去重 & Excel 一键导出**：无缝承接 BOSS直聘 / 猎聘 / 飞书导出的候选人表，按「姓名 + 岗位」智能去重合并；导出自带 UTF-8 BOM，Windows Excel 打开零乱码。
@@ -103,11 +103,11 @@ cd ai-recruiting-workbench
 npm run build          # 编译生成单文件 docs/index.html
 npm run verify         # 运行全链路无头浏览器 E2E 与移动端响应式校验
 npm run screenshots    # 自动重新生成 5 张 Retina 高清预览图
-npm run audit:skills   # 校验全部 12 个 HR Skill 的规范、路由注册与防幻觉红线
+npm run audit:skills   # 校验全部 13 个 HR Skill 的规范、路由注册与防幻觉红线
 npm run audit:privacy  # 推送前扫描手机号、私人邮箱、内网域名与本地路径
 ```
 
-### 方式三：安装 12 个 HR AI Agent Skills
+### 方式三：安装 13 个 HR AI Agent Skills
 
 将 `skills/` 下全部或部分目录复制到你的 Agent（Claude Code / Codex / Cursor / Antigravity）的 `skills/` 目录即可自动加载；也可以直接把对应 `SKILL.md` 内容作为提示词发给任意大模型。
 
@@ -136,7 +136,7 @@ ai-recruiting-workbench/
 │   ├── verify.cjs               # 全链路无头浏览器 E2E + 移动端溢出校验
 │   ├── capture-screenshots.cjs  # Retina 高清界面截图生成脚本
 │   └── audit-privacy.cjs        # 推送前隐私与敏感信息扫描脚本
-├── skills/                      # 12 个全生命周期标准 HR AI Agent Skills
+├── skills/                      # 13 个全生命周期标准 HR AI Agent Skills
 └── docs/
     ├── index.html               # 编译产出的单文件工作台（GitHub Pages 入口）
     └── assets/                  # README 高清界面预览图

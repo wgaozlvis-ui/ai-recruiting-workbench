@@ -929,8 +929,8 @@ function homeView() {
       '</div></section>'
     : '';
 
-  const subTitle = (ws.subtitle || '产研招聘跟进与交付记录') + '　/　资料核至 ' + esc(pack.asOf);
-  return head(ws.productName || '招聘 BP 工作台', subTitle, command('nav', 'lifecycle', '✦ 进入全流程招聘引擎', 'btn primary')) +
+  const subTitle = (ws.subtitle || '全流程招聘跟进与交付工作台') + '　/　资料核至 ' + esc(pack.asOf);
+  return head(ws.productName || 'HireKit', subTitle, command('nav', 'lifecycle', '✦ 进入全流程招聘引擎', 'btn primary')) +
     welcomeBanner +
     hero + slaStrip + funnel +
     '<div class="overview-grid">' +

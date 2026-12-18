@@ -1,4 +1,4 @@
-# 电脑桌面端 App 使用与打包指南
+﻿# 电脑桌面端 App 使用与打包指南
 
 本工作台支持 **3 种零成本变身电脑桌面 App 的方式**，均保留本地持久记忆、离线可用与独立窗口体验：
 
@@ -23,7 +23,7 @@
 # 直接以独立桌面窗口启动
 npm run desktop
 
-# 一键在 Windows 桌面生成「AI 招聘 BP 工作台」快捷方式
+# 一键在 Windows 桌面生成「HireKit」桌面快捷方式
 powershell -ExecutionPolicy Bypass -File desktop/install-shortcut.ps1
 ```
 

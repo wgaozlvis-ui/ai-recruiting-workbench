@@ -1,7 +1,7 @@
 {
-  "name": "ai-recruiting-workbench",
-  "version": "3.0.0",
-  "description": "Zero-dependency local full-lifecycle Recruiting BP Workbench (6 industries, Kanban, CSV import/export, SLA alerts, Labor Law check) + 12 AI Agent Skills for HR & HRBP.",
+  "name": "hirekit",
+  "version": "3.8.0",
+  "description": "HireKit — Apple-style local-first & cloud-synced full-lifecycle Recruiting Workbench (6 industries, Kanban, SLA alerts, CSV import/export, Labor Law check) + 13 HR AI Agent Skills.",
   "private": false,
   "license": "MIT",
   "scripts": {
